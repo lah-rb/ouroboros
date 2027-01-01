@@ -13,7 +13,7 @@ from collections import Counter
 from typing import Callable
 
 from agent.flow_lint import step_successors
-from agent.mission_table import Step, field_table
+from agent.mission_table import Step, field_table, fields_made
 
 Node = tuple[str, str]
 Facts = dict[tuple[Node, Node], set[str]]
@@ -119,8 +119,7 @@ def proved(
     """(step, field) reads of a field some step writes, by whether a write
     lies on every path from the mission's first step."""
     rows = field_table(steps)
-    built = {w.path for s in steps.values() for w in s.access.writes if w.fresh}
-    fields = {p for p, r in rows.items() if r.writers} | built
+    fields = {p for p, r in rows.items() if r.writers} | fields_made(steps)
     out: Counter = Counter()
     for at, held in certain(flows, steps, controller, dispatches).items():
         for path in steps[at].reads if at in steps else ():

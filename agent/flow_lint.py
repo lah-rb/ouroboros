@@ -46,6 +46,9 @@ ERROR:
       flow an input it does not declare, a computed tail call that does not
       list its targets, or a flow that reads an input it does not declare
       (ERROR).
+  14b. The mission table: an action, formatter or projection that reads or
+      writes a field of the mission its entry in flows/shared/mission_units.cue
+      does not say, or an entry that says more (ERROR, agent/mission_contract.py).
   15. Absent sections: a turn section that declares neither ``required`` nor
       ``absent_means``, or both (ERROR); one whose ``absent_means`` begins
       UNDECIDED: (WARNING), so an open question is not forgotten.
@@ -69,6 +72,7 @@ from pydantic import ValidationError
 
 from agent.flow_presence import calls_of, cause_keys, load_presence
 from agent.loader import REF_PATTERN, step_template_ids
+from agent.mission_contract import faults as mission_faults
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
@@ -812,6 +816,15 @@ def check_presence(flows: dict) -> list[LintResult]:
         for step_name, check, message in presence.ending_faults(flow_name):
             found.append(LintResult("ERROR", flow_name, step_name, check, message))
     return found
+
+
+def check_mission_table(flows: dict) -> list[LintResult]:
+    """What the source reads and writes of the mission is what
+    flows/shared/mission_units.cue says (agent/mission_contract.py)."""
+    return [
+        LintResult("ERROR", f.flow, f.step, f.check, f.message)
+        for f in mission_faults(flows)
+    ]
 
 
 #: How a rule says that it takes a failure.
@@ -1896,6 +1909,9 @@ def lint_flows(
 
     # Strategy 14a: a flow is handed, and reads, only the inputs it declares
     results.extend(check_flow_inputs(flows, prompts))
+
+    # Strategy 14b: what is read and written of the mission is declared
+    results.extend(check_mission_table(flows))
 
     # Strategy 15: every turn section says what an empty value is
     results.extend(check_section_absence(flows))

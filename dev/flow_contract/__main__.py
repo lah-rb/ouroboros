@@ -47,6 +47,7 @@ from agent.mission_table import (
     build,
     distinct_writes,
     field_table,
+    fields_made,
     flows_file,
 )
 from agent.mission_scan import Write
@@ -109,7 +110,7 @@ def tables(out: Path, observed: list[str]) -> None:
     steps, units = build(flows)
     rows = field_table(steps)
     writes = distinct_writes(steps)
-    built = {w.path for s in steps.values() for w in s.access.writes if w.fresh}
+    built = fields_made(steps)
     say: list[str] = []
 
     name = "/".join

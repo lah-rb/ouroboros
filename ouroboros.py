@@ -830,6 +830,24 @@ def cmd_lint_flows(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def cmd_mission_table(args: argparse.Namespace) -> None:
+    """Write what each action reads and writes of the mission from its source."""
+    from pathlib import Path
+
+    from agent.flow_compile import FlowCompileError, export_flows
+    from agent.mission_contract import UNITS_FILE, write_units
+    from agent.paths import flows_dir
+
+    path = Path(flows_dir()) / UNITS_FILE
+    try:
+        merged = export_flows(flows_dir())
+    except FlowCompileError as e:
+        print(f"Error: {e}")
+        sys.exit(1)
+    count = write_units(merged, path)
+    print(f"{path}: {count} units. Look at the difference, then run cue-compile.")
+
+
 def _run_module(module: str) -> None:
     """Run ``python -m <module>`` from the repo root and exit with its code."""
     import subprocess
@@ -1006,6 +1024,19 @@ def build_parser() -> argparse.ArgumentParser:
     lf_p.add_argument("--verbose", action="store_true", help="Show all checks")
     lf_p.add_argument(
         "--compiled", help="Path to compiled.json (default: flows/compiled.json)"
+    )
+
+    # ── mission-table subcommand ──────────────────────────────────
+    table_p = _leaf(
+        subparsers.add_parser(
+            "mission-table",
+            help="Write what each action reads and writes of the mission "
+            "(flows/shared/mission_units.cue) from the source",
+        ),
+        _here("cmd_mission_table"),
+    )
+    table_p.add_argument(
+        "--write", action="store_true", required=True, help="Write the file"
     )
 
     # ── smoke subcommand ──────────────────────────────────────────

@@ -286,6 +286,24 @@ import "list"
 // (agent/actions/registry.py), "noop" included.
 #ActionType: string
 
+// ── The mission ─────────────────────────────────────────────────────
+//
+// What a step reads and writes of the mission: every field of its records, by
+// path from the mission (`goals[].{id,status}` is two fields of every goal).
+// A step does not say it: its action and its formatters do, each once, in
+// mission_units.cue, which is written from their source and held to it by the
+// linter. A `$ref` into the mission names its path by itself.
+
+#MissionUse: {
+	reads: [...string] | *[]
+	writes: {[string]: [#MissionWrite, ...#MissionWrite]} | *{}
+}
+
+mission_units: [string]: #MissionUse
+
+// What a write does to the field (agent/mission_scan.py KINDS).
+#MissionWrite: "set" | "raise" | "lower" | "append" | "remove" | "change" | "replace" | "clear"
+
 #StepDefinition: {
 	action:      #ActionType
 	description: string | *""
@@ -296,6 +314,18 @@ import "list"
 	// Static parameters — values are literals or typed refs.
 	// Accepts any JSON-compatible value; Python validates $ref resolution at runtime.
 	params: {[string]: _} | *{}
+
+	// What the step reads and writes of the mission, shown here.
+	mission?: #MissionUse
+	let _runs = [action, if pre_compute != _|_ for p in pre_compute {p.formatter}]
+	let _uses = [for u in _runs if mission_units[u] != _|_ {mission_units[u]}]
+	if len(_uses) > 0 {
+		let _read = {for u in _uses for p in u.reads {(p): true}}
+		mission: {
+			reads: [for p, _ in _read {p}]
+			writes: {for u in _uses {u.writes}}
+		}
+	}
 
 	// Prompt template reference (replaces inline prompt blocks)
 	// Required when action == "inference" and `turn` is not set.
@@ -480,6 +510,12 @@ import "list"
 
 	// Whether this projection must succeed for the flow to execute.
 	required: bool | *true
+
+	// What the materializer reads of the mission, shown here (#MissionUse).
+	mission?: #MissionUse
+	if mission_units[materializer] != _|_ {
+		mission: mission_units[materializer]
+	}
 }
 
 // A drain flow's lane shape: how the worker pool runs it as a lane

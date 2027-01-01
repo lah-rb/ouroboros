@@ -475,6 +475,14 @@ class OnFailed(BaseModel):
     cause: str = ""  # as on RuleCondition
 
 
+class MissionUse(BaseModel):
+    """What a step reads and writes of the mission (flow.cue #MissionUse)."""
+
+    model_config = ConfigDict(extra="forbid")
+    reads: list[str] = Field(default_factory=list)
+    writes: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class StepDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: str
@@ -486,6 +494,8 @@ class StepDefinition(BaseModel):
     # rendering: "tail" (whole beside the prompt, else the most recent
     # part) or "index" (whole within the share, else saved + line index).
     fit: dict[str, Literal["tail", "index"]] = Field(default_factory=dict)
+    # Of its action and its formatters, from mission_units.cue.
+    mission: MissionUse | None = None
     turn: TurnDefinition | None = None
     pre_compute: list[PreComputeStep] = Field(default_factory=list)
     config: dict[str, Any] = Field(default_factory=dict)

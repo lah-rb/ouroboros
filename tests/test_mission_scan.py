@@ -224,3 +224,38 @@ def test_a_count_that_goes_through_a_name_is_still_one():
         ("mission.refuted_claims", "raise"),
         ("mission.goals", "replace"),
     }
+
+
+def _one_name_for_two_things(mission):
+    texts = [str(x) for x in mission.goals[0].associated_files]
+    return texts, {x.id: x.origin for x in mission.goals}
+
+
+def test_a_name_inside_a_comprehension_stays_there():
+    found = Scanner().scan(_one_name_for_two_things)
+    assert found.reads == {
+        "mission.goals",
+        f"{GOAL}.associated_files",
+        f"{GOAL}.id",
+        f"{GOAL}.origin",
+    }
+
+
+def _makes_from_a_reply(mission, reply):
+    mission.goals.append(GoalRecord(**reply))
+
+
+def test_a_record_made_from_a_reply_may_have_every_field():
+    made = {w.path for w in Scanner().scan(_makes_from_a_reply).writes if w.fresh}
+    assert made == {f"{GOAL}.*"}
+
+
+async def _archives(effects, mission):
+    await effects.archive_overflow(mission)
+
+
+def test_what_the_archive_moves_away_is_written_by_the_step_that_calls_it():
+    found = _kinds(_archives)
+    assert (f"{GOAL}.failed_attempts", "clear") in found
+    assert (f"{GOAL}.last_escalation_attempts", "clear") in found
+    assert ("mission.notes", "remove") in found

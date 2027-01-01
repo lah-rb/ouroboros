@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from agent.models import StepInput
 from agent.persistence import models as records
+from agent.persistence.archive import archive_mission_overflow
 from agent.persistence.models import ArchitectureState, MissionState
 
 REPO = Path(__file__).resolve().parents[1]
@@ -297,16 +298,22 @@ def _functions_of(file: str) -> dict[int, Any]:
     return out
 
 
+@functools.cache
 def _place(file: str) -> str:
     path = Path(file)
     return str(path.relative_to(REPO)) if path.is_relative_to(REPO) else path.name
+
+
+@functools.cache
+def _is_own_file(file: str) -> bool:
+    return Path(file).is_relative_to(REPO)
 
 
 def _is_ours(fn: Any) -> bool:
     code = getattr(fn, "__code__", None)
     if code is None or fn.__module__.startswith("agent.effects"):
         return False
-    return Path(code.co_filename).is_relative_to(REPO)
+    return _is_own_file(code.co_filename)
 
 
 # ── The walk ──────────────────────────────────────────────────────────
@@ -637,11 +644,25 @@ class _Frame:
         return frozenset({Struct(tuple(sorted(items.items())))}) if items else NOTHING
 
     def _comp(self, node, element):
+        own = {
+            each.id
+            for gen in node.generators
+            for each in ast.walk(gen.target)
+            if isinstance(each, ast.Name)
+        }
+        self.ev(node.generators[0].iter)  # outside the comprehension's scope
+        outside = {name: self.env.pop(name) for name in own & self.env.keys()}
         for gen in node.generators:
             self.assign(gen.target, self.elements(self.ev(gen.iter)))
             for test in gen.ifs:
                 self.ev(test)
-        return frozenset({Box(self.ev(element))})
+        if isinstance(node, ast.DictComp):
+            self.ev(node.key)
+        out = frozenset({Box(self.ev(element))})
+        for name in own:
+            self.env.pop(name, None)
+        self.env.update(outside)
+        return out
 
     def ev_ListComp(self, node):
         return self._comp(node, node.elt)
@@ -649,9 +670,7 @@ class _Frame:
     ev_SetComp = ev_GeneratorExp = ev_ListComp
 
     def ev_DictComp(self, node):
-        out = self._comp(node, node.value)
-        self.ev(node.key)
-        return out
+        return self._comp(node, node.value)
 
     def ev_Lambda(self, node):
         return frozenset({Closure(node, self, id(node))})
@@ -736,9 +755,9 @@ class _Frame:
 
     def spelled(self, given: ast.AST | None) -> ast.AST | None:
         """The expression with what its names stand for put in their place."""
-        if given is None or not self.said:
+        if given is None or isinstance(given, ast.Constant) or not self.said:
             return given
-        return _Spelling(self.said).visit(copy.deepcopy(given))
+        return _spelled(given, self.node)
 
     def read(self, rec: Rec, name: str, node) -> frozenset:
         if name not in rec.cls.model_fields:
@@ -986,6 +1005,8 @@ class _Frame:
             for key in kwargs:
                 if key:
                     self.write(rec, key, "make", node)
+                else:  # GoalRecord(**reply)
+                    self.wrote(f"{record_paths()[cls]}.*", "make", node, True)
             return frozenset({rec})
         if name in _OPS and cls.__module__ == records.__name__:
             changed, kind = _OPS[name]
@@ -1069,7 +1090,7 @@ class _Frame:
         elif method == "push_note":
             self.wrote("mission.notes", "append", node, op=True)
         elif method == "archive_overflow":
-            self.wrote("mission.notes", "remove", node)
+            return self.enter(archive_mission_overflow, [NOTHING, *args], kwargs)
         elif method == "mission_apply":
             return frozenset({Rec(MissionState)})
         return NOTHING
@@ -1101,8 +1122,7 @@ def _is_our_class(cls: Any) -> bool:
     """A class of this repository that is no mission record."""
     if not inspect.isclass(cls) or cls in record_paths():
         return False
-    file = getattr(sys.modules.get(cls.__module__), "__file__", None) or "/"
-    return Path(file).is_relative_to(REPO)
+    return _is_own_file(getattr(sys.modules.get(cls.__module__), "__file__", "") or "/")
 
 
 def _is_const(value: Any) -> bool:
@@ -1140,6 +1160,11 @@ def _said_once(node: Any) -> dict[str, ast.AST]:
         for name, values in said.items()
         if len(values) == 1 and not _is_empty(values[0])
     }
+
+
+@functools.cache
+def _spelled(given: ast.AST, function: Any) -> ast.AST:
+    return _Spelling(_said_once(function)).visit(copy.deepcopy(given))
 
 
 class _Spelling(ast.NodeTransformer):

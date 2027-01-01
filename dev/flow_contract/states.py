@@ -23,7 +23,7 @@ from typing import Any, Callable, Iterable
 from agent.flow_sets import FLOW_SETS
 from agent.mission_scan import record_paths
 from dev.flow_contract.proof import Facts, Node, certain
-from agent.mission_table import Step, field_table
+from agent.mission_table import Step, field_table, fields_made
 
 _PHASE = re.compile(r"result\.phase == '(\w+)'")
 
@@ -167,8 +167,7 @@ def reasons(
     """Every (step, field) read `proof.proved` counts -> why it is sure.
     With ``dispatches``, only the steps this flow set can really run."""
     rows = field_table(steps)
-    built = {w.path for s in steps.values() for w in s.access.writes if w.fresh}
-    fields = {p for p, r in rows.items() if r.writers} | built
+    fields = {p for p, r in rows.items() if r.writers} | fields_made(steps)
     plain = sure_at(flows, steps, flow_set, False, dispatches)
     stated = sure_at(flows, steps, flow_set, True, dispatches)
     always, some = _invariant_fields(False), _invariant_fields(True)

@@ -45,6 +45,8 @@ class Step:
     access: Access = field(default_factory=Access)
     # The action, the formatters or the projection it runs.
     units: list[str] = field(default_factory=list)
+    # References into a record that has no such field.
+    unknown: set[str] = field(default_factory=set)
 
     @property
     def reads(self) -> set[str]:
@@ -76,8 +78,15 @@ def refs(node: Any) -> list[str]:
     return []
 
 
-def _follow(scanner: Scanner, path: str, access: Access, where: str) -> frozenset:
-    """The value a dotted context path names; its fields count as read."""
+def _follow(
+    scanner: Scanner,
+    path: str,
+    access: Access,
+    where: str,
+    unknown: set[str] | None = None,
+) -> frozenset:
+    """The value a dotted context path names; its fields count as read, and a
+    path to no field is put in ``unknown``."""
     key, *rest = path.split(".")
     values = scanner.context.get(key, frozenset())
     for name in rest:
@@ -93,6 +102,8 @@ def _follow(scanner: Scanner, path: str, access: Access, where: str) -> frozense
                 if isinstance(derived, property):  # effective_smoke_command
                     given = {"self": frozenset({value})}
                     access.add(scanner.call(derived.fget, given, 0)[1])
+                elif unknown is not None:
+                    unknown.add(path)
             elif isinstance(value, Box) and value.origin:
                 out |= {value}
         values = out
@@ -128,7 +139,7 @@ def _scan_step(
             if isinstance(value, str):  # format_mission_meta's field
                 given[key] = frozenset({Const(value)})
             elif space in ("context", "input"):
-                kept = _follow(scanner, path, out.access, here)
+                kept = _follow(scanner, path, out.access, here, out.unknown)
                 if kept:
                     given[key] = kept
         fn = _formatter_registry[each["formatter"]]
@@ -144,7 +155,7 @@ def _scan_step(
             paths.append((got or dotted) + more)
     for path in paths:
         if path.split(".")[0] not in computed:
-            _follow(scanner, path, out.access, here)
+            _follow(scanner, path, out.access, here, out.unknown)
     return out
 
 
@@ -227,6 +238,12 @@ def field_table(steps: dict[tuple[str, str], Step]) -> dict[str, Row]:
             row.writers.add(at)
             row.write_functions.add(write.function)
     return rows
+
+
+def fields_made(steps: dict[tuple[str, str], Step]) -> set[str]:
+    """The fields some step names when it makes a record."""
+    writes = (w for s in steps.values() for w in s.access.writes)
+    return {w.path for w in writes if w.fresh and not w.path.endswith("*")}
 
 
 def distinct_writes(steps: dict[tuple[str, str], Step]) -> set[Write]:

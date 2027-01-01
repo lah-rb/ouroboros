@@ -113,18 +113,10 @@ def _merge_flow_sets(
             )
 
 
-def compile_flows(
-    flows_dir: str,
-    log: Callable[[str], None] = print,
-) -> tuple[str, int]:
-    """Compile every flow set under ``flows_dir`` into compiled.json.
-
-    Returns ``(compiled_path, flow_count)``; raises FlowCompileError on any
-    validation/merge/structural failure (compiled.json is written atomically
-    and only after a clean merge).
-    """
+def export_flows(flows_dir: str, log: Callable[[str], None] = print) -> dict:
+    """Steps 1 to 3: every flow set under ``flows_dir``, vetted by CUE and
+    merged, not yet checked. Raises FlowCompileError."""
     project_root = os.path.dirname(os.path.abspath(flows_dir))
-    compiled_path = os.path.join(flows_dir, "compiled.json")
 
     shared_files = sorted(
         os.path.relpath(p, flows_dir)
@@ -199,6 +191,21 @@ def compile_flows(
                 f"'{key}' differs between flow sets '{provenance[key]}' and "
                 f"'{set_name}' — flow names must be globally unique."
             )
+    return merged
+
+
+def compile_flows(
+    flows_dir: str,
+    log: Callable[[str], None] = print,
+) -> tuple[str, int]:
+    """Compile every flow set under ``flows_dir`` into compiled.json.
+
+    Returns ``(compiled_path, flow_count)``; raises FlowCompileError on any
+    validation/merge/structural failure (compiled.json is written atomically
+    and only after a clean merge).
+    """
+    compiled_path = os.path.join(flows_dir, "compiled.json")
+    merged = export_flows(flows_dir, log)
 
     flow_count = sum(1 for v in merged.values() if is_flow(v))
 

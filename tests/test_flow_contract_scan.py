@@ -410,7 +410,7 @@ async def test_the_watch_sees_a_change_however_it_was_reached():
 def test_the_writes_outside_any_step_are_found(flows, steps):
     outside = outside_writes(flows, steps)
     at = {(w.where.split(":")[0], w.path) for w in outside}
-    assert ("agent/persistence/archive.py", "mission.goals[].reports") in at
+    assert ("agent/persistence/manager.py", "mission.updated_at") in at
     assert ("agent/loop.py", "mission.cycles_consumed") in at
     assert ("ouroboros.py", "mission.pending_directive") in at
     assert not {w.where for w in outside} & {w.where for w in distinct_writes(steps)}
