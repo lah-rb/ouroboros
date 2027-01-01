@@ -11,8 +11,10 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 
+from agent.effects.inference import InferenceEffect
 from agent.effects.local import LocalEffects
 from agent.effects.protocol import InferenceResult
 from agent.effects.teardown import drain_effects
@@ -24,8 +26,8 @@ from agent.persistence.models import (
     MissionState,
 )
 from agent.runtime import init_renderers
-from agent.trace import CycleEnd, step_context
-from dev.guidance_replay import charters, reading, replay, routes, walk
+from agent.trace import CycleEnd, get_step_context, step_context
+from dev.guidance_replay import charters, reading, replay, routes, served, walk
 from dev.guidance_replay.replay import Arm, ReplayError, Store
 from dev.guidance_replay.stored import (
     State,
@@ -59,6 +61,9 @@ class Server:
         charter: str = "Start the book and try it.",
     ):
         self.up, self.met, self.charter = up, met, charter
+        self.levels = {10: 20, 50: 50}
+        self.calls: list[tuple] = []
+        self.last_point = self.charter_point = None
         self.turns: dict[str, int] = {}
         self.prompts: list[str] = []
 
@@ -79,7 +84,20 @@ class Server:
         said = {"goal_met": self.met, "headline": "it was tried", "summary": "s"}
         return json.dumps(said)
 
-    async def run_inference(self, prompt, *_, **__):
+    def _asked(self, prompt: str, settings: dict | None) -> None:
+        step = get_step_context() or {"flow": "", "step": ""}
+        self.last_point = self.levels.get((settings or {}).get("effort"))
+        if step["step"] == "plan_interaction" and step["flow"] == "interact":
+            self.charter_point = self.last_point
+        self.calls.append((step["flow"], step["step"], prompt, dict(settings or {})))
+
+    async def run_inference(self, prompt, config_overrides=None, **__):
+        if prompt == "Say yes.":
+            self._asked(prompt, config_overrides)
+            said = self._said("yes")
+            said.prompt_tokens = 100 + (self.last_point or 0)
+            return said
+        self._asked(prompt, config_overrides)
         self.prompts.append(prompt)
         if "---TEST OBJECTIVE---" in prompt:
             return self._said(self.charter)
@@ -90,7 +108,8 @@ class Server:
         self.turns[name] = 0
         return name
 
-    async def session_turn(self, session_id, prompt, *_, **__):
+    async def session_turn(self, session_id, prompt, config_overrides=None, **__):
+        self._asked(prompt, config_overrides)
         number = self.turns[session_id]
         self.turns[session_id] += 1
         if number >= len(TURNS):
@@ -120,10 +139,18 @@ class Client:
     """One effects' own client of a server that several share."""
 
     def __init__(self, server: Server):
-        self.__dict__["server"] = server
+        self.server = server
+        self.last_point = self.charter_point = None
 
     def __getattr__(self, name):
         return getattr(self.server, name)
+
+    async def run_inference(self, *args, **kw):
+        result = await self.server.run_inference(*args, **kw)
+        self.last_point = self.server.last_point
+        self.charter_point = self.server.charter_point or self.charter_point
+        self.server.charter_point = None
+        return result
 
 
 class Effects(LocalEffects):
@@ -418,7 +445,9 @@ def test_the_plan_prices_two_runs_a_case(stored, planned):
     runs = [read_tests(stored)]
     choice = replay.choose(runs, set(), seed=1, size=10, later=1)
     text = replay.plan_text(choice, runs, 2)
-    assert "PRICE: 5 play tests" in text
+    assert "PRICE: 7 play tests" in text
+    assert re.search(r"low_effort\s*2 tests", text)
+    assert "GUESS" in text
     assert re.search(r"reused\s+1 test", text)
     assert "1 of the 2 cases have an earlier charter" in text
     assert "2 cases of 2 goals" in text
@@ -442,10 +471,11 @@ def test_both_arms_are_run_by_production_and_only_one_sees_the_guidance(planned)
             assert got["charter"] == "Start the book and try it."
         assert got["cost"]["written"] > 0
     asked = [p for p in server.prompts if "---TEST OBJECTIVE---" in p]
-    assert sorted(GUIDANCE in p for p in asked) == [False, False, True, True]
+    assert [GUIDANCE in p for p in asked].count(True) == 2
+    assert len(asked) == 6
     started = [e.started_in for e in made if hasattr(e, "started_in")]
-    assert len(set(started)) == 5
-    assert not re.search("guided|reused", " ".join(started))
+    assert len(set(started)) == 7
+    assert not re.search("guided|reused|effort", " ".join(started))
 
 
 def test_the_return_to_the_controller_is_not_followed(planned):
@@ -524,11 +554,11 @@ def test_the_pack_names_no_arm_and_splits_each_pair(packed, planned):
     pack, key = packed
     for path in pack.rglob("*.md"):
         text = path.read_text()
-        assert not re.search("guided|reused|GUIDANCE", text)
+        assert not re.search("guided|reused|effort|GUIDANCE", text)
         assert str(planned.root) not in text
     entries = json.loads(key.read_text())["items"]
-    assert len(entries) == 5
-    for part in ("part1", "part2", "part3"):
+    assert len(entries) == 7
+    for part in ("part1", "part2", "part3", "part4"):
         cases = [e["case"] for e in entries if f"/{part}/" in e["item"]]
         assert "c01" in cases and len(cases) == len(set(cases))
 
@@ -559,6 +589,8 @@ def test_the_tally_counts_by_arm_and_by_pair(packed):
     assert re.search(r"guided against unguided +1 +1 +0 +0 +2 +1.000", every)
     assert re.search(r"reused against unguided +1 +0 +0 +0 +1 +1.000", every)
     assert re.search(r"reused against guided +1 +0 +0 +0 +1 +1.000", every)
+    assert re.search(r"low_effort against unguided +1 +0 +0 +1 +2 +1.000", every)
+    assert re.search(r"PASSED.*\n(.*\n){3}low_effort against unguided +2 +0", every)
     assert re.search(r"strayed \(lower is better\)\s+0 of 2 .*\s1 of 2", every)
     with_route = text.split("WRITTEN WITH GUIDANCE")[1].split("\n\nWHAT")[0]
     assert re.search(r"arrived \(higher is better\)\s+1 of 1", with_route)
@@ -703,24 +735,26 @@ def test_the_tally_prices_the_walk_by_arm_and_by_pair(packed):
     pack, key = packed
     entries = json.loads(key.read_text())
     for e in entries["items"]:
-        slow = {"guided": 1, "unguided": 3, "reused": 2}[e["arm"]]
+        slow = {"guided": 1, "unguided": 3, "reused": 2, "low_effort": 4}[e["arm"]]
         for turn in e["walk"]["turns"]:
             turn["written"] = 100 * slow
-        e["walk"]["planning"]["written"] = {1: 5000, 2: 0, 3: 1600}[slow]
+        e["walk"]["planning"]["written"] = {1: 5000, 2: 0, 3: 1600, 4: 300}[slow]
         e["route"] = {"commands": 2, "kind": "complete"}
     key.write_text(json.dumps(entries))
     text = reading.tally(key, answer(pack, key, lambda e: "yes"), tps=[100, 2])
-    cells = [r"200 \(n 2\)", r"600 \(n 2\)", r"400 \(n 1\)"]
+    cells = [r"200 \(n 2\)", r"600 \(n 2\)", r"400 \(n 1\)", r"800 \(n 2\)"]
     gaps = [
         r"-400 \(n 2, less in 2\)",
         r"-200 \(n 1, less in 1\)",
         r"\+200 \(n 1, less in 0\)",
+        r"\+200 \(n 2, less in 0\)",
     ]
     assert re.search(r"\s+".join(["tokens written", *cells, *gaps]), text)
     planned = ["tokens written", r"5,000 \(n 2\)", r"1,600 \(n 2\)", r"0 \(n 1\)"]
     assert re.search(r"to plan.*\n  " + r"\s+".join(planned), text)
+    assert re.search(r"to plan.*\n.*300 \(n 2\).*-1,300 \(n 2, less in 2\)", text)
     assert "lower is better" in text
-    minutes = "1.7 min guided, 5.0 min unguided, 3.3 min reused"
+    minutes = "1.7 min guided, 5.0 min unguided, 3.3 min reused, 6.7 min low_effort"
     assert f"at 2 tokens a second: {minutes}" in text
     assert re.search(r"complete\s+2\s+2 \(n 2\)\s+2 \(n 2\)\s+2 \(n 1\)", text)
 
@@ -757,8 +791,9 @@ def test_the_reused_arm_takes_the_earlier_charter_and_asks_for_none(planned):
     spent = {k: v for k, v in got["walk"]["planning"].items() if k != "seconds"}
     assert spent == {"calls": 0, "written": 0, "reasoning": 0}
     assert GUIDANCE not in got["directive"]
-    # Two cases, each asked for a charter in the two arms that write one.
-    assert sum("---TEST OBJECTIVE---" in p for p in server.prompts) == 4
+    assert got["charter_effort"] == {"asked": None, "served": None}
+    # Two cases, each asked for a charter in the three arms that write one.
+    assert sum("---TEST OBJECTIVE---" in p for p in server.prompts) == 6
 
 
 @pytest.mark.parametrize(
@@ -803,3 +838,120 @@ def test_the_likeness_is_the_share_of_the_new_charter_the_old_one_had():
     assert charters.shared_lines(old, new) == 0.5
     assert charters.shared_lines(new, new) == 1.0
     assert charters.shared_phrases("a b c d e f", "a b c d e x") == 0.5
+
+
+# ── the effort of the charter step ────────────────────────────────────
+
+
+def test_the_low_effort_arm_differs_in_the_charter_calls_effort_alone(planned):
+    """Byte for byte the same prompts and the same settings, but for that one."""
+    asked = {}
+    for arm in (Arm.UNGUIDED, Arm.LOW_EFFORT):
+        server = Server()
+        for job in [j for j in planned.jobs() if j.arm is arm]:
+            state = replay._states([job.case])[job.case.name]
+            workspace = planned.workspace(job)
+            asyncio.run(
+                replay.replay(job, state, workspace, "http://x", making(server))
+            )
+            for call in server.calls:
+                flow, step, prompt, settings = call
+                prompt = re.sub("/work/[0-9a-f]+", "/work/W", prompt)
+                asked.setdefault(arm, []).append((flow, step, prompt, settings))
+            server.calls.clear()
+    plain, low = asked[Arm.UNGUIDED], asked[Arm.LOW_EFFORT]
+    assert len(plain) == len(low) > 10
+    changed = [(a, b) for a, b in zip(plain, low) if a != b]
+    assert [a[:2] for a, _ in changed] == [("interact", "plan_interaction")] * 2
+    for a, b in changed:
+        assert a[2] == b[2]
+        assert a[3]["effort"] == 50 and b[3] == {**a[3], "effort": 10}
+
+
+def test_the_effort_asked_and_the_one_served_are_kept(planned):
+    go(planned)
+    for job in planned.jobs():
+        effort = planned.result(job)["charter_effort"]
+        if job.arm is Arm.LOW_EFFORT:
+            assert effort == {"asked": 10, "served": 20}
+        elif job.arm is not Arm.REUSED:
+            assert effort == {"asked": 50, "served": 50}
+    assert "low_effort: 2 charters asked for at effort 10, served at 20" in (
+        replay.show(planned)
+    )
+
+
+def go_at(store: Store, server: Server, **how) -> None:
+    make = making(server)
+    asyncio.run(replay.run(store, "m", "http://x", make_effects=make, **how))
+
+
+@pytest.mark.parametrize(
+    "levels, why",
+    [
+        ({10: 100, 50: 100}, "serves effort 10 at 100 and 50 at 100"),
+        ({}, "does not say"),
+    ],
+)
+def test_a_server_that_does_not_follow_the_effort_is_refused(planned, levels, why):
+    server = Server()
+    server.levels = levels
+    with pytest.raises(ReplayError, match=why):
+        go_at(planned, server)
+    assert not (planned.root / "run.json").exists()
+
+
+def test_two_efforts_of_one_text_are_refused(planned):
+    class OneText(Server):
+        async def run_inference(self, prompt, config_overrides=None, **more):
+            said = await super().run_inference(prompt, config_overrides, **more)
+            said.prompt_tokens = 100
+            return said
+
+    with pytest.raises(ReplayError, match="the unguided arm again"):
+        go_at(planned, OneText())
+
+
+def test_every_call_can_be_held_at_one_effort_but_the_low_charter(planned):
+    server = Server()
+    server.levels = {10: 10, 100: 100}
+    go_at(planned, server, effort=100)
+    efforts = [(c[1], c[3].get("effort")) for c in server.calls if c[0]]
+    low = [e for e in efforts if e[1] != 100]
+    assert low == [("plan_interaction", 10)] * 2
+
+
+def test_an_arm_can_be_left_out(planned):
+    server = Server()
+    server.levels = {}
+    go_at(planned, server, arms=[Arm.GUIDED, Arm.UNGUIDED])
+    assert {job.arm for job in planned.jobs()} == {Arm.GUIDED, Arm.UNGUIDED}
+    assert re.search(r"c02.*no earlier charter\s+not made", replay.show(planned))
+
+
+def test_the_client_asks_for_the_point_and_changes_nothing_else():
+    sent = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        said = {"text": "yes", "tokensGenerated": 1, "finished": True}
+        return httpx.Response(
+            200, json={"data": {"completion": {**said, "effortPoint": 20}}}
+        )
+
+    async def ask(client):
+        client._client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+        with step_context("m", 0, "interact", "plan_interaction"):
+            await client.run_inference("Say yes.", {"effort": 10, "max_tokens": 1})
+        await client.close()
+        return client
+
+    client = asyncio.run(ask(served.PointClient(endpoint="http://x/graphql")))
+    asyncio.run(ask(InferenceEffect(endpoint="http://x/graphql")))
+    assert (client.last_point, client.charter_point) == (20, 20)
+    pointed, plain = sent
+    assert pointed["query"].replace(" effortPoint", "") == plain["query"]
+    for body in sent:
+        request = body["variables"]["request"]
+        request.pop("requestId"), request["askedBy"].pop("turnId")
+    assert pointed["variables"] == plain["variables"]
