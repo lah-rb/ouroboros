@@ -1,5 +1,5 @@
 """dev/flow_contract: what mission states and record invariants would prove,
-when a projection goes stale, and the writers of a shared field."""
+and when a projection goes stale."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from agent.persistence.models import (
     MissionState,
     WarningRecord,
 )
-from dev.flow_contract import rulings, snapshots, states
+from dev.flow_contract import snapshots, states
 from agent.mission_scan import field_path
 from agent.mission_table import build
 
@@ -109,35 +109,6 @@ def test_a_projection_names_the_steps_that_read_it(flows, steps):
     assert rows["diagnose_issue", "file_context"].readers
 
 
-def test_a_shared_field_lists_the_lines_that_write_it(flows, steps):
-    status = rulings.shared_fields(flows, steps)["mission.goals[].status"]
-    writers = {w.function for w in status}
-    assert {"complete_functional_goal", "action_regression_sweep"} <= writers
-    assert all("status" in w.snippet for w in status if w.file.endswith("actions.py"))
-
-
-def test_a_ruling_is_shown_with_its_answer_and_a_missing_one_fails():
-    writer = rulings.Writer("a.py", 3, "water", "set", "plant.dry = False")
-    row = {
-        "field": "plants[].dry",
-        "group": "disagree",
-        "ruling": "owner: `water`",
-        "note": "Two functions write it.",
-        "answer": '"Agreed."',
-    }
-    text = rulings.compose({"plants[].dry": [writer]}, [row])
-    assert "`water`, `a.py:3`" in text and '"Agreed."' in text
-    assert "answered" in text.split("## Writers disagree")[0]
-    with pytest.raises(SystemExit, match="dry"):
-        rulings.compose({"plants[].dry": [writer]}, [])
-
-
-def test_a_field_with_one_writer_is_listed_only_when_a_ruling_asks(flows, steps):
-    asked = {"mission.goals[].batch_triaged"}
-    assert not asked & set(rulings.shared_fields(flows, steps))
-    assert asked <= set(rulings.shared_fields(flows, steps, asked))
-
-
 def test_a_sub_flow_does_not_make_its_caller_forget():
     from agent.mission_scan import Access, Write
     from dev.flow_contract.proof import certain
@@ -174,23 +145,3 @@ def test_a_projection_is_held_against_its_documented_shape():
         "\tplant_view: #ProjectionSchema & {\n"
     )
     assert snapshots.documented_shapes(text) == {"plant_view": {"name", "dry"}}
-
-
-def test_a_field_set_only_where_its_record_is_made_can_have_a_ruling():
-    """It has no writer to show, and says so; any other ruling without one fails."""
-    row = {
-        "field": "plants[].planted",
-        "group": "made",
-        "ruling": "owner: the plant's maker, once",
-        "note": "The record refuses a second write.",
-        "answer": "",
-    }
-    text = rulings.compose({}, [row])
-    assert "`plants[].planted`" in text.split("\n## ")[-1]
-    with pytest.raises(SystemExit, match="planted"):
-        rulings.compose({}, [{**row, "group": "new"}])
-
-
-def test_every_shared_field_has_a_ruling(flows, steps):
-    """`python -m dev.flow_contract rulings` renders."""
-    assert rulings.render(flows, steps)

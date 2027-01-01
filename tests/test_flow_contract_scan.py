@@ -29,12 +29,12 @@ from agent.persistence.models import (
 from dev.flow_contract import carriers, pairing, runs, statuses, survey
 from agent.mission_scan import Scanner, field_path
 from dev.flow_contract.recorder import ChangeWatch, Recorder
-from dev.flow_contract.rulings import shared_fields
 from agent.mission_table import (
     build_steps,
     distinct_writes,
     field_table,
     outside_writes,
+    rewrites,
 )
 
 
@@ -416,7 +416,7 @@ def test_the_writes_outside_any_step_are_found(flows, steps):
     assert not {w.where for w in outside} & {w.where for w in distinct_writes(steps)}
 
 
-def test_the_brief_that_replaces_a_goals_text_is_one_of_its_writers(flows, steps):
-    writers = shared_fields(flows, steps)["mission.goals[].description"]
-    brief = next(w for w in writers if w.function == "action_derive_project_goals")
-    assert brief.when == "while building"
+def test_the_brief_that_replaces_a_goals_text_is_one_of_its_writers(steps):
+    """It is set a second time while the goal is still being made."""
+    again = {(w.path, w.function) for w in rewrites(steps)}
+    assert ("mission.goals[].description", "action_derive_project_goals") in again

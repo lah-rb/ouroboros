@@ -233,6 +233,19 @@ publish/subscribe pattern with explicit declarations:
   another key raises, and so does returning one. A flow refuses an input it does not declare.
 - The same such error twice in a row at the same step pauses the mission (`agent/loop.py`).
 
+The mission itself crosses every boundary, so what a step touches of it is declared too:
+
+- Each action, formatter and projection has an entry in `flows/shared/mission_units.cue`: the fields
+  it reads, and for each it writes what it does (`set`, `raise`, `lower`, `append`, `remove`,
+  `change`, `replace`, `clear`). `ouroboros.py mission-table --write` writes the file from the source
+  (`agent/mission_scan.py` follows the records through helpers, searches and accessors), and CUE shows
+  the entry on every step that runs the unit. `lint-flows` refuses a difference in either direction.
+- `flows/shared/mission_fields.cue` rules on every field that several functions write, and on every
+  count: who may change it, and which operation takes it back (`cleared_by`; `[]` is never). A writer
+  that does not keep to its ruling yet is listed there as `owed`. The linter finds every function that
+  writes the field, outside the steps too, and refuses what is neither ruled nor listed.
+- Nothing at run time reads the two files yet: a step still gets the whole mission.
+
 This per-step context scoping is architecturally critical for local models with smaller
 context windows. It keeps prompts focused and prevents context bloat that degrades model
 performance.

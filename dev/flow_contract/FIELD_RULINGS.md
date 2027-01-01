@@ -1,12 +1,20 @@
 # Fields with more than one writer: rulings
 
-For the operator (Q11). Each entry has a ruling, why, and every function that writes the field with the lines that do it.
-A ruling is PROPOSED unless the entry shows his answer. Fields whose writers disagree come first; then those that agree;
-then fields with one writer that are new and need a rule all the same, and those only a record's maker sets. The rulings are in `rulings.tsv`; the snippets are
-read from the source by `python -m dev.flow_contract rulings`, at the commit this file was made on.
+**Since S3 the rulings stand in `flows/shared/mission_fields.cue`, held by the linter** (`agent/mission_rulings.py`), with
+what clears each count and the writers that do not keep to them yet. `ouroboros.py mission-table 'goals[].status'` shows a
+field with its writers, lines and readers as they are. This file is the record of how each was argued and answered; its
+lines are those of `0931e4dc` and are not renewed.
+
+For the operator (Q11). Each entry has a ruling, why, his answer, and every function that wrote the field then with the
+lines that did it. Fields whose writers disagree come first; then those that agree; then fields with one writer that were
+new and needed a rule all the same, and those only a record's maker sets.
+
+**Two fields have no answer yet.** S3 found a second writer of `environment_verified` and `tests_verified`, which the scan
+could not follow before: raising the ceiling of a completed mission sets both by name, for the phases it had passed.
+Proposed for both, and entered so: *widen, once set it stays; nothing clears it*.
 
 Kinds of ruling: `owner` (one function writes it, others ask it to), `append`, `count` (only up), `widen` (never goes
-back), `transition` (a named set of changes), `latest` (the last write stands).
+back), `transition` (a named set of changes), `latest` (the last write stands). `mission_fields.cue` adds `once` and `goes`.
 
 "Writers" are functions; a function that writes a field at several places is shown at the first. A write through
 `archive_overflow` is the archive moving old entries to a file. "While building" means that a step sets the field again on

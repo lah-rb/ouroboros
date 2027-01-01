@@ -296,14 +296,14 @@ def _runs(value: Any) -> bool:
 
 
 def outside_writes(flows: dict, steps: dict[tuple[str, str], Step]) -> set[Write]:
-    """Writes to the mission that no step makes: the loop, the archive, the
-    persistence layer, the command line."""
+    """Writes to the mission that no step makes: the loop, the persistence
+    layer, the command line; with the records they make."""
     in_steps = {w.where for s in steps.values() for w in s.access.writes}
     # reopen_for_raised_ceiling sets the flags of the rules it passes.
     scanner = Scanner(names=_ruled_names(flows, "flag_unset"))
     found = set()
     for fn in _own_functions():
-        found |= {w for w in scanner.scan(fn).writes if not w.fresh}
+        found |= scanner.scan(fn).writes
     return {w for w in found if w.where not in in_steps}
 
 

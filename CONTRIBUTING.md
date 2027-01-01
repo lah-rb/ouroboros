@@ -65,7 +65,12 @@ create/modify lifecycle pattern.
 3. All side effects go through `step_input.effects` — never direct file I/O, subprocess,
    or network calls.
 4. **Register** in `agent/actions/registry.py` → `build_action_registry()`.
-5. Add tests in `tests/` using `MockEffects`.
+5. If it reads or writes the mission, run `uv run ouroboros.py mission-table --write` and look at
+   the difference it makes in `flows/shared/mission_units.cue`; the compile refuses one that is not
+   declared. A second function that writes a field, and any count, needs a ruling in
+   `flows/shared/mission_fields.cue`: who may change it, and what takes it back. The same goes for a
+   change to an action, a formatter or a projection.
+6. Add tests in `tests/` using `MockEffects`.
 
 **Naming convention:** Action names in the registry are snake_case and should match the
 function name minus the `action_` prefix. E.g., `action_read_files` → registered as

@@ -49,6 +49,9 @@ ERROR:
   14b. The mission table: an action, formatter or projection that reads or
       writes a field of the mission its entry in flows/shared/mission_units.cue
       does not say, or an entry that says more (ERROR, agent/mission_contract.py).
+      A field with several writers, or a count, that mission_fields.cue does not
+      rule; a function that breaks the ruling and is not listed as owed; a field
+      that is read and never set (ERROR, agent/mission_rulings.py).
   15. Absent sections: a turn section that declares neither ``required`` nor
       ``absent_means``, or both (ERROR); one whose ``absent_means`` begins
       UNDECIDED: (WARNING), so an open question is not forgotten.
@@ -72,7 +75,7 @@ from pydantic import ValidationError
 
 from agent.flow_presence import calls_of, cause_keys, load_presence
 from agent.loader import REF_PATTERN, step_template_ids
-from agent.mission_contract import faults as mission_faults
+from agent.mission_rulings import table_faults
 from agent.paths import agent_dir as _agent_dir
 from agent.paths import compiled_flows_path, prompts_dir as _prompts_dir
 from agent.models import (
@@ -820,10 +823,11 @@ def check_presence(flows: dict) -> list[LintResult]:
 
 def check_mission_table(flows: dict) -> list[LintResult]:
     """What the source reads and writes of the mission is what
-    flows/shared/mission_units.cue says (agent/mission_contract.py)."""
+    flows/shared/mission_units.cue says (agent/mission_contract.py), and who
+    writes a field is who mission_fields.cue rules (agent/mission_rulings.py)."""
     return [
         LintResult("ERROR", f.flow, f.step, f.check, f.message)
-        for f in mission_faults(flows)
+        for f in table_faults(flows)
     ]
 
 

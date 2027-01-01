@@ -831,13 +831,18 @@ def cmd_lint_flows(args: argparse.Namespace) -> None:
 
 
 def cmd_mission_table(args: argparse.Namespace) -> None:
-    """Write what each action reads and writes of the mission from its source."""
+    """Show who reads and writes the mission's fields, or write what each action
+    does to them from its source."""
     from pathlib import Path
 
     from agent.flow_compile import FlowCompileError, export_flows
     from agent.mission_contract import UNITS_FILE, write_units
+    from agent.mission_rulings import report
     from agent.paths import flows_dir
 
+    if not args.write:
+        print(report(args.field))
+        return
     path = Path(flows_dir()) / UNITS_FILE
     try:
         merged = export_flows(flows_dir())
@@ -1030,13 +1035,21 @@ def build_parser() -> argparse.ArgumentParser:
     table_p = _leaf(
         subparsers.add_parser(
             "mission-table",
-            help="Write what each action reads and writes of the mission "
-            "(flows/shared/mission_units.cue) from the source",
+            help="Who reads and writes each field of the mission, and its ruling",
         ),
         _here("cmd_mission_table"),
     )
     table_p.add_argument(
-        "--write", action="store_true", required=True, help="Write the file"
+        "field",
+        nargs="*",
+        help="Show these fields with every line that writes them, like "
+        "'goals[].status' (default: one line for each field)",
+    )
+    table_p.add_argument(
+        "--write",
+        action="store_true",
+        help="Write flows/shared/mission_units.cue, what each action reads and "
+        "writes, from the source",
     )
 
     # ── smoke subcommand ──────────────────────────────────────────

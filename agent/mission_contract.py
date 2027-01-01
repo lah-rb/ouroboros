@@ -146,13 +146,6 @@ def declared(compiled: dict) -> dict[str, Use]:
 # ── Where they differ ─────────────────────────────────────────────────
 
 
-def faults(compiled: dict) -> Iterator[Fault]:
-    """Everything the linter asks of the mission table."""
-    steps, units = build(compiled)
-    yield from unit_faults(compiled, units)
-    yield from ref_faults(steps)
-
-
 def unit_faults(compiled: dict, units: dict[str, Access]) -> Iterator[Fault]:
     says = declared(compiled)
     does, idle = scanned(units, compiled.get(CORRECTIONS_KEY) or {})

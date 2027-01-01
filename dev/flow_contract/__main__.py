@@ -1,7 +1,6 @@
 """python -m dev.flow_contract smoke FILE
 python -m dev.flow_contract runs FILE EVENT_DIR ...
 python -m dev.flow_contract states [MISSION_JSON ...]
-python -m dev.flow_contract rulings
 python -m dev.flow_contract tables DIR [--observed FILE ...]
 
 ``smoke`` runs ``ouroboros.py smoke`` with the recorder on. ``runs`` reads the
@@ -10,7 +9,7 @@ their steps published undeclared, those a step cannot return any more apart
 (``retired``), and the declared keys that did not arrive. ``tables``
 scans the flows and writes every table and DIR/summary.txt. ``states`` prints
 why each mission read is sure, the invariants held against saved missions, and
-the projections. ``rulings`` writes FIELD_RULINGS.md.
+the projections.
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ from dev.flow_contract import (
     carriers,
     pairing,
     proof,
-    rulings,
     runs,
     snapshots,
     states,
@@ -384,7 +382,6 @@ def main() -> int:
     run.add_argument("file")
     run.add_argument("directories", nargs="+")
     sub.add_parser("states").add_argument("missions", nargs="*")
-    sub.add_parser("rulings")
     table = sub.add_parser("tables")
     table.add_argument("dir", type=Path)
     table.add_argument("--observed", nargs="*", default=[], metavar="FILE")
@@ -393,10 +390,6 @@ def main() -> int:
         return smoke(args.file)
     if args.command == "states":
         sureness(args.missions)
-    elif args.command == "rulings":
-        flows = json.loads(flows_file().read_text(encoding="utf-8"))
-        text = rulings.render(flows, build(flows)[0])
-        Path(__file__).with_name("FIELD_RULINGS.md").write_text(text, encoding="utf-8")
     elif args.command == "runs":
         served(args.file, args.directories)
     else:

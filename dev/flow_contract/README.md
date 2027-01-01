@@ -5,7 +5,8 @@ proposed or given, for every field with several writers, `GOAL_MARKS.md` the aud
 them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows` does not run it.
 
 - The scan that names the mission fields an action, a formatter or a projection reads and writes is the linter's since
-  S3: `agent/mission_scan.py`, and `agent/mission_table.py` over every compiled step.
+  S3: `agent/mission_scan.py`, and `agent/mission_table.py` over every compiled step. The declarations it is held against
+  are `flows/shared/mission_units.cue` and `mission_fields.cue`; `ouroboros.py mission-table` shows them.
 - `recorder.py` records the same while code runs (`Recorder`) and compares the mission before and after a unit
   (`ChangeWatch`). `pytest_plugin.py` does it under the test suite.
 - `runs.py` reads what the steps of finished missions published from their history: undeclared keys, those their step
@@ -16,8 +17,7 @@ them (2026-12-30). Nothing here runs in a mission, and `ouroboros.py lint-flows`
   the mission's state, a record's invariant) and holds the invariants against saved missions.
 - `readers.py` says which stored fields some step reads for more than a log line or the field itself: half of the guard
   in `tests/test_stored_fields_have_readers.py`.
-- `snapshots.py` says which projections are made, read or out of date; `rulings.py` renders `FIELD_RULINGS.md` from
-  `rulings.tsv` and the source.
+- `snapshots.py` says which projections are made, read or out of date.
 - `statuses.py`, `carriers.py` count flow endings and what crosses outside the declared context.
 - `survey.py` and `survey.tsv` match the 159 surveyed hand-off faults to the plan's stages.
 
@@ -27,11 +27,9 @@ Run from the repository root:
     python -m pytest -q tests/test_design_gate.py -p dev.flow_contract.pytest_plugin --flow-contract TESTS.json
     python -m dev.flow_contract runs RUNS.json RUN/history/events ...
     python -m dev.flow_contract states RUN/mission.json ...
-    python -m dev.flow_contract rulings
     python -m dev.flow_contract tables DIR --observed SMOKE.json TESTS.json
 
 For a pass over the whole suite, give the second command `tests` in place of the one file.
 
 Limits: a change to a dict inside a list is invisible to `Recorder` (`ChangeWatch` sees it); code in other tasks of a
-gather is booked on no unit; a field name taken from a table at run time (`agent/flow_sets.py`) is invisible to the
-scan.
+gather is booked on no unit; a record a step makes looks like one of the mission's.

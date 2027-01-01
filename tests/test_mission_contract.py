@@ -165,16 +165,16 @@ def test_every_step_shows_what_its_units_declare(compiled, table):
 
 def test_a_new_read_stops_the_compile(compiled, table, monkeypatch):
     """One undeclared read in one action, and nothing is written."""
-    from agent import flow_lint, mission_contract
+    from agent import flow_lint, mission_rulings
 
-    real = mission_contract.build
+    real = mission_rulings.build
 
     def one_more(flows):
         steps, units = real(flows)
         units["finalize_mission"].read("mission.goals[].milestone", "agent/x.py:1")
         return steps, units
 
-    monkeypatch.setattr(mission_contract, "build", one_more)
+    monkeypatch.setattr(mission_rulings, "build", one_more)
     found = [r for r in flow_lint.lint_flows(compiled) if r.level == "ERROR"]
     assert [(r.step, r.check) for r in found] == [
         ("finalize_mission", "mission_undeclared")

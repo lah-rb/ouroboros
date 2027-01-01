@@ -62,6 +62,7 @@ These norms apply to AI-directed changes as much as to human ones. If a change a
 | Architecture / design decisions | `IMPLEMENTATION.md` | |
 | Prompt quality / conventions | `PROMPTING_CONVENTIONS.md` | |
 | Static analysis of flow contracts | `agent/flow_lint.py` | `uv run ouroboros.py lint-flows` |
+| What a step reads and writes of the mission; who may change a field | `flows/shared/mission_units.cue` (written from the source), `flows/shared/mission_fields.cue` | `agent/mission_contract.py`, `agent/mission_rulings.py`, `uv run ouroboros.py mission-table` |
 | Smoke testing | `agent/flow_smoke.py` | `uv run ouroboros.py smoke` |
 | CLI import-rot gate (every command's help + every handler's imports) | `agent/cli_smoke.py` | `uv run ouroboros.py cli-smoke` |
 | Test philosophy / structure rules | `TESTING.md` | |
@@ -162,6 +163,10 @@ uv run ouroboros.py cue-compile
 # Flow contract linter (action contracts, publish/consume, cycles, ...;
 # `lint` is an alias)
 uv run ouroboros.py lint-flows [--verbose] [--compiled <path>]
+
+# Who reads and writes each field of the mission, and its ruling; --write renews
+# flows/shared/mission_units.cue after a change to what an action touches
+uv run ouroboros.py mission-table [FIELD ...] [--write]
 
 # CLI smoke: every command's help formats, every handler imports
 uv run ouroboros.py cli-smoke
@@ -365,6 +370,7 @@ For full architectural design, see `IMPLEMENTATION.md`. Key concepts:
 - **Flow engine** — Declarative CUE flow definitions compiled to JSON. Steps have typed I/O, explicit transitions, and context scoping.
 - **Context Contract Architecture** — Every flow declares a `context_tier` (mission_objective → project_goal → flow_directive → session_task) and `returns` with `ends` (what it hands back for each status it ends with). The runtime enforces tier boundaries at dispatch time.
 - **Context accumulator** — Data flows between steps via `publishes` + `context.required/optional`. Each step only sees what it declared: asking for another key, or returning one, raises. What it lists in `publishes` comes back every time it does its job (`None` is no value, an empty text or list is one); a key that may be absent goes in `may_publish` with what its absence means; a step that could not do its job returns `StepOutput.failed(kind, message)`, which goes where the step's `on_failed: {to, because}` or a rule on `result.failed` sends it, and else ends the flow with the same cause. An action that several flows share asks `step_input.declares("key")` or `step_input.publishes("key")` first. A flow refuses an input it does not declare, and an action that asks for one raises too (`step_input.takes("key")`).
+- **Mission table** — Every step shows which fields of the mission it reads and writes (`mission` in `compiled.json`). Each action, formatter and projection declares them once, in `flows/shared/mission_units.cue`, written from its source; the linter refuses a difference. A field several functions write has a ruling in `mission_fields.cue`, and a count says what takes it back (`cleared_by`).
 - **Goals** — Project-level objectives derived from architecture. The director reasons at the goal level, not the task level.
 - **Resolvers** — Rule-based (restricted `eval()`, no builtins). A choice the model makes is a menu turn (`menu_single` / `menu_compound`), routed by the turn's `transitions` and able to `publish_selection`.
 - **Tail calls** — Replace an external agent loop. Child flows tail-call back to `mission_control`, creating a continuous cycle. Structured returns (not prose) flow back as `last_result`.
