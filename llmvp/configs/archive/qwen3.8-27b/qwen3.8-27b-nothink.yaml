@@ -17,9 +17,6 @@ extends: qwen3.8-27b
 model:
   name: qwen3.8-27b-nothink
   thinking: "off"
-  # the base swaps and pads heads since 2026-12-31; "off" has one head, and the load refuses both keys
-  reasoning_head_swap: false
-  reasoning_head_padding: false
   # Its own first vision request, measured on the Mac 2026-12-20 (the private
   # path, its one seat decoding text; a 4,096 px page, which the projector read
   # at its cap, 2,048 x 2,048 px = 4,096 image tokens): wired memory rose

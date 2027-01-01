@@ -168,21 +168,15 @@ model:
   # Thinking is ALWAYS-ON with a depth dial (the template prefills an open
   # <think> on every generation prompt); only `thinking: off` seals it via
   # the family's prefill_closed_literal.
-  # THE REQUEST'S EFFORT IS SERVED SINCE 2026-12-31. The operator, that day: "Good finding, that config likely predates
-  # session thinking changes during sessions. Please update it and any other's where the feature is now avaliable."
-  # Until then `thinking: "on"` (from the intake, 2026-09-20): the top sentence for every request. Now 0 gets no
-  # thinking, 5 to 29 the brief sentence, 30 to 62 the template's own medium (no sentence), 63 to 100 and a request
-  # without an effort the top one.
-  # This memory copies whole sequences only (arch qwen4exp, an indexer cache beside the recurrent state), so a
-  # stateless request and a session's first turn take their level's head whole and a session keeps that head to its
-  # end (reasoning_head_kept_no_splice). So the 27B's padding (reasoning_head_padding) would buy nothing here and is
-  # left off: every head is the template's own. Two heads pinned: two more recurrent states of 113 MiB, no scratch.
-  # The maker's warning on lower efforts in agent work is at the foot of this file: watch retries on the first arm.
-  # NOT BOOTED YET with these keys; the record below was made at the top sentence.
+  # ONE LEVEL FOR EVERY REQUEST, the top one, from the intake (2026-09-20) and kept so on 2026-12-31 with the 27B (its
+  # THINKING LEVERS has the operator's words); the record below was made at it. Following the request would serve a stateless
+  # request and a session's first turn and no more: this memory copies whole sequences only (arch qwen4exp, an indexer
+  # cache beside the recurrent state), so no other head goes under a session's body and the session keeps its first
+  # one. A play test opened at a low effort would be judged at it. The maker's warning on lower efforts in agent work is
+  # at the foot of this file.
   thinking_available: true
-  thinking: "per_request"
-  reasoning_head_swap: true
-  default_effort: 100  # a request without an effort: qwen38's top, what every request was served until 2026-12-31
+  thinking: "on"
+  default_effort: 100  # policy "on" serves this point to every request (D4, 2026-12-04); 100 = qwen38's top, what "on" served before
   # EARLIER REASONING KEPT: THE TEMPLATE RULES (2026-12-14, the owner). The
   # family's spec states the template's verdict (formats/qwen38.yaml
   # thinking.history: keep), no config key overrides it, and the onboarding's

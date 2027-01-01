@@ -1767,8 +1767,9 @@ def test_the_heads_are_the_ones_the_server_builds_filled_to_one_length(parts, mo
     made = {0: [1, 50, 51], 10: [1, 20, 21, 50, 51], 100: [1, 30, 31, 32, 33, 50, 51]}
 
     def build(config, *, effort):
+        assert config.model.thinking == "per_request"  # the served config gives one
         seen.append(effort)
-        return list(made[effort])
+        return list(made.get(effort) or made[100 if effort > 60 else 0])
 
     monkeypatch.setattr(builder, "build_static_tokens", build)
     monkeypatch.setattr(tokenizer, "create_tokenizer", lambda c: "the vocabulary")
@@ -1776,7 +1777,7 @@ def test_the_heads_are_the_ones_the_server_builds_filled_to_one_length(parts, mo
     head_at = parts.served_head(load_named_config(CANARY))
     assert head_at(100) == made[100]  # the longest is the template's own
     assert head_at(10) == [1, 20, 21, 9, 9, 50, 51]
-    assert head_at(50 - 50) == [1, 9, 9, 9, 9, 50, 51]
+    assert head_at(0) == [1, 9, 9, 9, 9, 50, 51]
     assert len(seen) == len(set(seen))  # each rendered once
 
 

@@ -345,21 +345,49 @@ def rendered(case: Case, head_at) -> Case:
     return made._replace(efforts=case.efforts)
 
 
-def served_head(config):
-    """effort -> the head ``config`` builds for it (preprocessing/builder.py, as the server does), padded to one length where its family can, whatever the
-    config says; each rendered once. From llmvp/: a config's persona is a path from there.
+#: What fills a head up to another's length where the family's format names no filler of its own (system_block.head_filler): one control token the model never
+#: writes. Qwen 3.8's did no visible harm (HYBRID_CHECK.md section 9) and is this instrument's alone: no config serves a padded head.
+FILLERS = {"qwen38": "<|audio_pad|>"}
+
+
+def filled(head: Sequence[int], plain: Sequence[int], longest: Sequence[int], filler: int) -> list:  # fmt: skip
+    """``head`` with fillers up to ``longest``'s length, behind its effort's sentence or where one would stand: before the end it shares with ``plain``, the
+    head at effort 0, which has no sentence (and for that head itself, before the end it shares with the longest).
     """
+    other = longest if list(head) == list(plain) else plain
+    same = 0
+    while same < min(len(head), len(other)) and head[-1 - same] == other[-1 - same]:
+        same += 1
+    cut = len(head) - same
+    return [*head[:cut], *[filler] * (len(longest) - len(head)), *head[cut:]]
+
+
+def served_head(config):
+    """effort -> the head ``config`` builds for it (preprocessing/builder.py, as the server does), filled up to the longest of its points' heads; each rendered
+    once. From llmvp/: a config's persona is a path from there."""
+    from formats.effort import effective_spec
     from formats.registry import get_renderer
+    from inference.tokenizer import create_tokenizer, tokenize_text
     from preprocessing.builder import build_static_tokens
 
-    pads = bool(get_renderer(config.model.family).s.system_block.head_filler)
-    model = config.model.model_copy(update={"reasoning_head_padding": pads})
-    config, made = config.model_copy(update={"model": model}), {}
+    schema = get_renderer(config.model.family).s
+    text = schema.system_block.head_filler or FILLERS.get(schema.family)
+    if config.model.reasoning_head_padding or not text:
+        raise ValueError(f"{config.model.name}: no filler to make heads of one length with, or a config that pads its own")  # fmt: skip
+    # a config that serves one level renders that one whatever is asked: here each effort's own is wanted
+    model = config.model.model_copy(update={"thinking": "per_request"})
+    config = config.model_copy(update={"model": model})
+    points, built = [p.at for p in effective_spec(schema, model).points], {}
+    (filler,) = tokenize_text(create_tokenizer(config), text, special=True)
+
+    def plain(effort: int) -> list:
+        if effort not in built:
+            built[effort] = [int(t) for t in build_static_tokens(config, effort=effort)]
+        return built[effort]
 
     def head_at(effort: int) -> list:
-        if effort not in made:
-            made[effort] = build_static_tokens(config, effort=effort)
-        return made[effort]
+        longest = max((plain(e) for e in points), key=len)
+        return filled(plain(effort), plain(0), longest, filler)
 
     return head_at
 

@@ -52,21 +52,16 @@
 # (no sentence — the template writes the effort sentence only when thinking
 # is on — and the pre-closed literal), so "no thinking" can be asked for.
 #
-# HEADS OF ONE LENGTH (2026-12-31; the operator: "I would just pad them to equal
-# lengths"). The sentences take 38 tokens (xhigh) and 26 (low) of the model's
-# vocabulary, the blank line after each included, and medium and off take none;
-# and another head goes under a session's body only where both have as many
-# tokens. Until then a session kept the head of its first turn. A config that
-# states model.reasoning_head_padding gets every head filled up to the top one's
-# length with `head_filler` below: 12 after the low sentence, 38 in the
-# sentence's place for medium and off, none for the top, which stays the
-# template's own bytes. The operator, the same day, of whether it will hold: "I
-# expect the padded heads to work on qwen since the method was initially
-# developed and tested on this model. This is likely just an implementation
-# miss." The live checks of it run that night (head_padding_arms.py,
-# stale_body_probe.py). (Whitespace, as gemma and muse pad their one-token dials,
-# was ruled out here for a 40-token spread, and still is: a run of it merges into
-# tokens of its own.)
+# HEADS OF THREE LENGTHS, AND WHY NOTHING PADS THEM. The sentences take 38 tokens
+# (xhigh) and 26 (low) of the model's vocabulary, the blank line after each
+# included, and medium and off take none; another head goes under a session's body
+# only where both have as many tokens, so a session keeps the head of its first
+# turn. On 2026-12-31 they were padded with a control token the model never writes
+# (<|audio_pad|>: no visible harm) and the level still did not follow the head:
+# the recurrent layers keep the old one. Taken out the same night, with no config
+# to serve it (dev/effort_line/HYBRID_CHECK.md section 9; the code is commit
+# 68429af8). Whitespace, as gemma and muse pad their one-token dials, is no way
+# across 38 tokens: a run of it merges into tokens of its own.
 #
 # Byte-parity with the official template is pinned by
 # test_qwen38_rendering_matches_official_template (llmvp/tests/test_config.py)
@@ -129,16 +124,6 @@ system_block:
   # The point's line carries the whole sentence, so the prefix is just the
   # separator the official template puts between it and the system content.
   reasoning_prefix: "{reasoning}\n\n"
-  # <|audio_pad|>, token 248076 of the 27B's vocabulary: a control token (one
-  # token wherever framing is parsed, and a wall no merge crosses), which ends no
-  # generation. This checkpoint has no audio input, and its row in the embedding
-  # table is as it was initialised: length 0.228, as the 243 unused [PAD...] rows
-  # (0.225-0.232), against about 1.1 for a word and 0.94 for <think> (read from
-  # Qwen3.8-27B-UD-IQ4_XS.gguf, 2026-12-31). So it says nothing the model was
-  # taught. NOT <|fim_pad|>, the obvious name: llama.cpp takes it for the end of
-  # a generation. The [PAD...] rows are no control tokens, so text cannot name
-  # them.
-  head_filler: "<|audio_pad|>"
   channel_directive: ""
   template: "{reasoning_prefix}{identity}\n{persona}"
 

@@ -43,11 +43,9 @@ measured. The code refuses the same operations on every hybrid either way.
   - flash-next is `cache_strategy: replay` (Mac: `qwen3.8-flash-next-177b-a6-apex.yaml:104`).
   - The swap is off there all the same: `_reasoning_head_swap` requires `_resident_requested` (Mac:
     `llama_cpp_backend.py:445-449`; box: `:482-487`).
-- **Since 2026-12-31 the swap is on in every live Qwen 3.8 config that thinks** (this section is the state of
-  2026-12-04), and the 27B's heads are padded to one length (`formats/qwen38.yaml`, `head_filler`), so reason 3 below is
-  gone there: a later turn at another level takes the stale-body splice of section 3. **The level does not follow it on
-  this model: section 9, measured that night.** Flash-Next (`qwen4exp`) copies whole sequences only, and its sessions
-  keep their first head.
+- **2026-12-31: still off on Qwen 3.8, now on purpose.** For one evening the swap was on in every live config of it that thinks, with
+  the 27B's heads padded to one length. The level does not follow a later turn there (section 9), so every request is served the top
+  level again, as every stored measurement was, and the padding was taken out of this family.
 - **Three more reasons hold on both lines, so "no resident cache" is not the only bar:**
   1. Every qwen3.8 config runs `thinking: "on"` or `"off"`, which serves one point to every request
      (`llmvp/formats/effort.py:17-23`; `qwen3.8-27b.yaml:116-117`).
@@ -368,6 +366,9 @@ on qwen since the method was initially developed and tested on this model. This 
 
 ### The padding
 
+**Taken out the same night**, since no config serves the heads it was for; this is what it measured. The feature for this family is commit `68429af8`, the probe with its
+`low_filler` arm and the served configs as they were measured are commit `2dbb482c`. `splice_parts.py` fills its own heads in the same places.
+
 Token counts as planned: 38 fillers for medium and for thinking-off, 12 for the brief head. `head_padding_arms.py`, four short prompts:
 
 | arm | KL | first choice the same | positions parted | tags whole | own log-probability, nats a token |
@@ -464,6 +465,13 @@ Nothing of this kind on the 27B is on record. What is:
 
 So the re-read is not built, and the strategies planned for Kimi are tried on this model first (the canary, below).
 
+**What is served meanwhile: the top level for every request**, on the 27B's configs and Flash-Next, as every stored measurement was made. The operator, about 23:15:
+
+> Serving Qwen 3.8 27B at max on the rig with dflash and ideally swarm is fine, just not as economical as it could be. It still represents a strong fast model well
+> like this.
+
+The Mac's sixteen-seat config keeps what it serves: no thought at 0, and the low sentence whatever else is asked.
+
 ### DeepSeek-V4.1-Flash-1214: what is on record
 
 **The ops sessions were Inkling 2 Mini's** (sections 6 and 7, 2026-12-16), not DeepSeek's. What DeepSeek has is of 2026-12-19
@@ -518,6 +526,9 @@ through its own identity checks on a tiny random model of this architecture, on 
   |---|---|---|---|---|---|---|
   | seconds | under 1 | 1.7 | 6.8 | 13.7 | 21 | 50 to 70 |
 
+- **The heads must still have one length, for a tail too.** Its recurrent state starts from the new head's own and would not care; but the attention rows of the body before the tail are the OLD
+  ones, in 16 of 64 layers, and they keep their positions. Brief to top is 12 tokens longer, so a new head of its own length would stand on the body's first 12 positions. If a tail is ever
+  served, the padding comes back with it, or a way to move the rows.
 - **Read for each arm:** KL from `replay` over 512 forced tokens and the first choices changed (beside `noise:256`), the closing tag's probability, the first token's distribution
   against `replay` and `old`, samples with their openings, reasoning lengths and whether they were cut, recall of an early detail, and what the change cost.
 - **Cases:** five stored sessions of the rig's arm (never in the repository): three verdicts behind play tests, 10 to 100, bodies of 24,475, 61,217 and 78,785 tokens; two diagnoses'

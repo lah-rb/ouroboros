@@ -4,14 +4,16 @@
 # It serves several check missions side by side, started by hand or by the small tool, outside the tier runner. It is
 # qwen3.8-27b-cuda-tensor but for two settings: the seats, and a limit on a reply that names none.
 #
+# THE LEVEL is the top one for every request, from the base (qwen3.8-27b.yaml, THINKING LEVERS).
+#
 # WHY A LIMIT. All seats share one pool of cells, and a stream reserves its head, its prompt and all it may still write
 # when it is admitted. Unlimited, that is the window, which here is the whole pool: two calls run one after the other.
 #
 # THE ARITHMETIC (tests/test_config_parallel.py asks the engine's own count).
 #   the pool                                                                     262,144 cells
-#   less two batches kept free (2 x 2,048) and the two pinned level heads (2 x 1,972)  -8,040
-#   for the streams                                                              254,104, a quarter of it 63,526
-#   a reply of at most 40,960 leaves a call 22,566 cells of context (its head, its history, its prompt)
+#   less two batches kept free (2 x 2,048)                                        -4,096
+#   for the streams                                                              258,048, a quarter of it 64,512
+#   a reply of at most 40,960 leaves a call 23,552 cells of context (its head, its history, its prompt)
 # In the rig's stored Qwen arm (tier_20261220-225153, all at the top thinking level) half of 17,627 calls began below
 # 20,313 cells of context, a tenth above 85,923. So four ordinary calls are admitted together, and when some are long
 # fewer are: the next one WAITS, or is admitted with what is left of the pool, WHICH CAN CUT ITS REPLY ("✂️ stream
@@ -22,10 +24,9 @@
 # Seats are cheap here: 170 MiB of recurrent state each over both cards (the default bundle, plain-b13358, read off the
 # arm's boots of December 29 and 30: 510 MiB for 3 sequences). The cells are what runs out.
 #
-# THE MEMORY, ON PAPER. The tensor config's process held 17,608 and 17,590 MiB (2026-12-31, two seats, before the level
-# heads). Here 8 sequences in place of 3 (4 seats, the persona head, 2 level heads, the splice's scratch): +425 MiB a
-# card, about 18,030 each, beside up to 750 MiB of desktop on card 0, of 24,123. So there is room for a larger pool: a
-# cell takes 32 KiB a card, 327,680 cells would be +2,048 MiB a card, and the same limit would leave each call 38,950
+# THE MEMORY, ON PAPER. The tensor config's process held 17,608 and 17,590 MiB (2026-12-31, two seats). Here 5 sequences
+# in place of 3 (4 seats and the persona head): +170 MiB a card, about 17,780 each, beside up to 750 MiB of desktop on card 0, of 24,123. So there is room for a larger pool: a
+# cell takes 32 KiB a card, 327,680 cells would be +2,048 MiB a card, and the same limit would leave each call 39,936
 # cells of context. NOT TAKEN: no context above 262,144 was ever decoded on these cards, and the attention gate's record
 # stops there.
 #

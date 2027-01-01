@@ -19,16 +19,11 @@
 # selector, runs under tensor split here; Inkling's DFlash2 drafter runs on a layer split. Without a drafter,
 # tensor split decoded 66.2 tok/s with one stream writing and 111.9 with two (the same run).
 #
-# THE EFFORT (2026-12-31). Each request is served at the effort it asks, from the base (qwen3.8-27b.yaml, THINKING
-# LEVERS: the keys, the rule for sessions, the operator's words). Until then every request here and on
-# qwen3.8-27b-cuda-tensor thought at the top sentence, so every arm so far did: a re-test charter that asked 50 wrote a
-# median of 10,591 tokens, 93 % of them reasoning. An arm resumed across that date is two policies.
-# ROOM. On the default bundle (plain-b13358) a sequence holds 170 MiB of recurrent state with this drafter (510 MiB for
-# the three of the boot of 2026-12-30), so the three more the swap adds take about 255 MiB a card. The tensor variant's
-# process held 17,608 and 17,590 MiB on 2026-12-31. (On fork-b11372, until 2026-12-26, a sequence took 898 MiB and the
-# tensor variant peaked at 19,152 and 18,658; this note first counted with those.) The boot with the swap has not been read.
-# THE SPEEDS HERE AND IN THE TENSOR FILE were measured at the top sentence. They are tokens a second while writing, so
-# the schemes stand; how often a draft is taken under the brief sentence, or with no thought, is not measured.
+# THE EFFORT. Every request is served at the top level, whatever it asks, from the base (qwen3.8-27b.yaml, THINKING LEVERS: the
+# operator's words of 2026-12-31 and why a request's own effort is not served yet). It costs what it costs: a re-test
+# charter that asked 50 wrote a median of 10,591 tokens, 93 % of them reasoning. On the default bundle (plain-b13358) a
+# sequence holds 170 MiB of recurrent state with this drafter (510 MiB for the three of the boot of 2026-12-30), not the
+# 898 of fork-b11372, until 2026-12-26.
 extends: qwen3.8-27b
 
 app:

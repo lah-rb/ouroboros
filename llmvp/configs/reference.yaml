@@ -2137,8 +2137,7 @@ model:
   # it such a session keeps its head (reasoning_head_kept_unequal_length). Needs
   # reasoning_head_swap, and a family with a filler. A padded head is not the
   # template's bytes: measure it first (dev/effort_line/head_padding_arms.py).
-  # gemma and muse-glimmer pad inside their effort lines and need no key. Qwen 3.8's 27B states it (2026-12-31): its
-  # fillers stand inside the system message, after the sentence or in its place.
+  # gemma and muse-glimmer pad inside their effort lines and need no key.
   # Default: false
   reasoning_head_padding: false
   # [O] Type: bool — SHORT-WINDOW GRAFT PINS (2026-12-04; inference/

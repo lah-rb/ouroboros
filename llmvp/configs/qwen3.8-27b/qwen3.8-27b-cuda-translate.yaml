@@ -82,12 +82,7 @@ model:
   # Since 2026-12-04 "off" serves the effort line's 0 point, whose head drops
   # the effort sentence too (the template writes it only when thinking is
   # on); until then the head carried the low sentence.
-  # Kept "off" on 2026-12-31, when the base began to serve each request's effort: a translator whose every request
-  # must not think does not depend on its callers asking 0.
   thinking: "off"
-  # the base's two keys; "off" has one head, and the load refuses them there
-  reasoning_head_swap: false
-  reasoning_head_padding: false
 
 knowledge:
   # Its own since 2026-12-31: its head has no sentence and the base's has the top one, and the file is rebuilt by file

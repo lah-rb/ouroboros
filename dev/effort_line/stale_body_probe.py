@@ -315,28 +315,12 @@ def main() -> int:
 
     if r:
         ea, eb = (int(x) for x in a.efforts.split(","))
-
-        def level_head(effort: int) -> list:
-            """The head as the config serves it: with its fillers where the config pads (model.reasoning_head_padding)."""
-            point, n = r.resolve(effort), 0
-
-            def made(p, k):
-                return segs(
-                    r.render_system_segments(persona=PERSONA, effort=p, fillers=k)
-                )
-
-            if cfg.model.reasoning_head_padding:
-                from formats.head_padding import fillers
-
-                n = fillers(r.s, cfg.model, point, lambda p, k: len(made(p, k)))
-            return made(point, n)
-
         cases = [
             (
                 f"effort {ea}->{eb}",
                 "renderer",
-                level_head(ea),
-                level_head(eb),
+                segs(r.render_system_segments(persona=PERSONA, effort=ea)),
+                segs(r.render_system_segments(persona=PERSONA, effort=eb)),
                 segs(r.render_user_segments(ask))
                 + segs(r.render_generation_prompt_segments(eb)),
             )

@@ -270,8 +270,6 @@ class FormatRenderer:
         # plain-text prefixes (Step's "Reasoning: high", gemma's whitespace
         # padding) special parsing tokenizes identically, preserving the
         # head-splice length parity.
-        padding = [(self.s.system_block.head_filler * fillers, True)] if fillers else []
-        in_prefix = bool(self.s.system_block.reasoning_prefix)
         if reasoning_prefix and system_content.startswith(reasoning_prefix):
             body = system_content[len(reasoning_prefix) :]
             pre, post = self._message_frame("system")
@@ -280,20 +278,9 @@ class FormatRenderer:
             # is one (SystemBlockSpec.reasoning_block_sep).
             sep = self.s.system_block.reasoning_block_sep
             mid = [(sep, True)] if sep and body else []
-            segments = (
-                pre
-                + [(reasoning_prefix, True)]
-                + (padding if in_prefix else [])
-                + mid
-                + [(body, False)]
-                + post
-            )
+            segments = pre + [(reasoning_prefix, True)] + mid + [(body, False)] + post
         elif self.s.traits.omit_empty_system and not system_content:
             segments = []  # DeepSeek-V4.1: nothing to say, no <｜System｜> frame
-        elif in_prefix and padding:
-            # the sentence's place, at a point that has none (Qwen 3.8)
-            pre, post = self._message_frame("system")
-            segments = pre + padding + [(system_content, False)] + post
         else:
             segments = self.render_message_segments("system", system_content)
 
@@ -304,6 +291,7 @@ class FormatRenderer:
 
         # The effort's own message ahead of the system message (Kimi K3's
         # type="thinking-effort"); nothing at a point with no line.
+        padding = [(self.s.system_block.head_filler * fillers, True)] if fillers else []
         if self.s.system_block.pre_system:
             segments = padding + segments
             if reasoning_value:
