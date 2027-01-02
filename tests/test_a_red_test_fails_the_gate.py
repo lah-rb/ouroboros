@@ -125,6 +125,11 @@ def test_what_is_not_red_fails_nothing(results):
     assert out.context_updates == {"validation_results": [], "red_tests": []}
 
 
+def test_a_red_that_does_not_hold_is_said():
+    out = _step(action_run_stale_tests, _Pot(_ran(1, RED), _ran(0, "1 passed")))
+    assert f"red once, then green: {TEST}" in out.observations
+
+
 # ── the gate's verdict ───────────────────────────────────────────────
 
 PASS = json.dumps({"verdict": "pass", "blocking_issues": [], "summary": "Fine."})

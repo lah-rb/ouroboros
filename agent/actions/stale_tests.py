@@ -218,17 +218,17 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
     if not await _pytest_available(effects):
         logger.warning("stale tests: pytest does not run here: %s", due.run)
         return said(f"pytest does not run here; not run: {', '.join(due.run)}")
-    rows, red_tests = [], []
+    rows, red_tests, unsteady = [], [], []
     async with cold_floor(effects, mission, None) as floor:
         for path in due.run:
             command = _canonical_command(path)
-            for _ in range(2):  # a red is believed when it holds
+            for run in (1, 2):  # a red is believed when it holds
                 res = await floor.run(["/bin/sh", "-c", command], timeout=_TIMEOUT)
-                outcome = pytest_output.outcome_of(res)
-                red = outcome not in _NOT_RED
+                red = pytest_output.outcome_of(res) not in _NOT_RED
                 if not red:
                     break
             if not red:
+                unsteady += [path] if run == 2 else []
                 continue
             source = await effects.read_file(path)
             printed = command_output(res)
@@ -246,9 +246,10 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
                 )
             )
     failed = ", ".join(row["name"] for row in rows)
+    once = f"; red once, then green: {', '.join(unsteady)}" if unsteady else ""
     return said(
         f"Ran again {len(due.run)} test file(s) whose last result was older than "
-        f"the program: {f'failed: {failed}' if rows else 'all passed'}{left}",
+        f"the program: {f'failed: {failed}' if rows else 'all passed'}{once}{left}",
         rows,
         red_tests,
         ran=len(due.run),
