@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent.actions.mission_actions import _fix_round_parent
+from agent.actions.stale_tests import EditRound, last_edit_round
 from agent.actions.reporting_actions import _maybe_complete_goal
 from agent.flow_facts import flow_role
 from agent.loader import load_compiled
@@ -62,15 +62,13 @@ def test_a_name_that_is_no_compiled_flow_has_no_role(name):
     assert flow_role(name) == ""
 
 
-def test_a_create_commit_is_part_of_the_fix_round():
-    commits = [
-        {"commit_sha": "c0", "parent_sha": "p0", "flow": "interact"},
-        {"commit_sha": "c1", "parent_sha": "c0", "flow": "create"},
-        {"commit_sha": "c2", "parent_sha": "c1", "flow": "patch"},
+def test_a_create_commit_is_part_of_the_edit_round():
+    log = [
+        {"changed": ["a.py"], "first": False, "by": by, "round": n, "before": before}
+        for by, n, before in (("interact", "1", "t0"), ("create", "2", "t1"))
     ]
-    for row in commits:
-        row["workspace_changed"] = True
-    assert _fix_round_parent(commits) == "c0"
+    log.append({**log[1], "by": "patch", "before": "t2"})
+    assert last_edit_round(log) == EditRound(begin=1, end=3, before="t1")
 
 
 @pytest.mark.parametrize("flow", sorted(ROLES["edit"] | ROLES["build"]))

@@ -1,4 +1,6 @@
-"""The test files whose last result no longer speaks for the program.
+"""What the record of runs and changes says of the mission's test files.
+
+WHICH RESULTS NO LONGER SPEAK FOR THE PROGRAM (action_run_stale_tests, the gate).
 
 A mission's tests are run when something asks for them: a goal's check in the
 regression sweep, a repair, a diagnosis. A file that nothing asked for since
@@ -15,6 +17,10 @@ what it printed, and becomes a quality goal: quality_sweep_next has it diagnosed
 the diagnosis names the program's file or the test's, file_ops edits the one it
 names, and the next gate runs the test again. A test that stays red opens its goal
 again, until the mission parks with it.
+
+WHICH EDIT BROKE A TEST (round_that_broke). A goal's own test runs when its edit
+lands (mission_actions._authored_test_at_landing). The edit is taken back only when
+the record says that the test passed on the program the edit found.
 
 WHAT IS COMPARED is the order of the history store's own entries
 (``agent/history/reader.py`` workspace_log): the last recorded command that ran
@@ -40,6 +46,7 @@ from agent.actions.authored_test_actions import (
 )
 from agent.actions.check_result import check_result
 from agent.effects.protocol import command_output
+from agent.flow_facts import flow_role
 from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
@@ -137,6 +144,66 @@ def due_test_files(log: list[dict], files: list[str], transients: set[str]) -> D
     return due
 
 
+# ── the edit behind a red test ───────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class EditRound:
+    """What one dispatch of an edit changed: log[begin:end], and the commit of the
+    tree it was made to."""
+
+    begin: int
+    end: int
+    before: str
+
+
+def last_edit_round(log: list[dict]) -> EditRound | None:
+    """The round that made the workspace's last change; None when no edit did."""
+    mine: list[int] = []
+    for at in reversed(range(len(log))):
+        entry = log[at]
+        if all(p.startswith(".agent/") for p in entry.get("changed", ())):
+            continue  # a command, or the mission's own file
+        if flow_role(entry["by"]) != "edit":
+            break
+        if mine and entry["round"] != log[mine[0]]["round"]:
+            break
+        mine.append(at)
+    return EditRound(mine[-1], mine[0] + 1, log[mine[-1]]["before"]) if mine else None
+
+
+def round_that_broke(
+    log: list[dict], path: str, transients: set[str]
+) -> EditRound | None:
+    """The last edit round, when it is what broke the test at ``path``, which is red
+    now: the file's last run passed on the program as the round found it, and the
+    round changed the program or the file."""
+    edit = last_edit_round(log)
+    if edit is None:
+        return None
+    found = due_test_files(log[: edit.begin], [path], transients)
+    left = due_test_files(log[: edit.end], [path], transients)
+    return edit if left.run and not (found.run or found.untouched) else None
+
+
+def passed_once(log: list[dict], path: str) -> bool:
+    return any(e.get("passed") and path in files_run(e["command"]) for e in log)
+
+
+def transients_in(log: list[dict], mission, paths=()) -> set[str]:
+    """The known runtime files among those the log and ``paths`` name."""
+    from agent.actions.interactive_actions import (
+        _transient_flush_plan,
+        known_transients,
+    )
+
+    named = {p for e in log for p in e.get("changed", ())} | set(paths)
+    return set(known_transients(sorted(named), _transient_flush_plan(mission)))
+
+
+# ── the gate's step ──────────────────────────────────────────────────
+
+
 def red_test_finding(path: str, command: str, source: str, last_run: str) -> dict:
     """The gate's finding for a test file that is red on the program as it is."""
     text = f"`{path}` fails on the program as it is now"
@@ -182,10 +249,6 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
     """
     from agent.actions.cold_floor import cold_floor
     from agent.actions.diagnosis_session_actions import _pytest_available
-    from agent.actions.interactive_actions import (
-        _transient_flush_plan,
-        known_transients,
-    )
 
     effects = step_input.effects
 
@@ -204,9 +267,8 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
     listing = await effects.list_directory(".", recursive=True)
     paths = [e.path for e in listing.entries if e.is_file]
     mission = await effects.load_mission()
-    everything = {p for e in log for p in e.get("changed", ())} | set(paths)
-    transients = known_transients(sorted(everything), _transient_flush_plan(mission))
-    due = due_test_files(log, [p for p in paths if is_test_file(p)], set(transients))
+    transients = transients_in(log, mission, paths)
+    due = due_test_files(log, [p for p in paths if is_test_file(p)], transients)
     left = (
         f"; {len(due.untouched)} came with the workspace and were never run by "
         "the mission, left as they are"

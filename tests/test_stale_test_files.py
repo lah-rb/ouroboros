@@ -7,6 +7,7 @@ from agent.actions.stale_tests import (
     action_run_stale_tests,
     due_test_files,
     files_run,
+    last_edit_round,
 )
 from agent.effects.local import LocalEffects
 from agent.effects.mock import MockEffects
@@ -209,6 +210,12 @@ async def test_the_record_is_the_missions_own_and_the_floor_is_cold(tmp_path):
         out = await gate()
         assert out.result == {"ran": 1, "failed": 1}
         assert "test_salt" in out.context_updates["validation_results"][0]["stdout"]
+    # Which dispatch made the change, and the tree it found.
+    log = await effects.workspace_log()
+    edit = last_edit_round(log)
+    assert log[edit.begin]["changed"] == ["soup.py"] and edit.end == edit.begin + 1
+    assert await effects.history_restore(edit.before)
+    assert (tmp_path / "soup.py").read_text() == _SOUP.format(grams=3)
     await effects.history_close()
 
 

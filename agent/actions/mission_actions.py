@@ -3797,65 +3797,26 @@ async def _sweep_capability_build(goal: Any, last_report: Any) -> StepOutput:
 # behavioural rounds after the edit. Run at landing it answers three
 # questions at once: a test red at the SAME assertion as before the fix
 # never reached what the fix changed (drop it, before it vetoes a working
-# feature); a test that was green and is red now was broken BY the fix
-# (reject the fix, revert the tree, re-diagnose with the failure); a green
-# test is the behavioural check a syntax-and-startup "pass" never was.
-
-# The fix round is the trailing run of history commits written by flows whose
-# role is "edit" (file_ops and its writers, flows/shared/flow.cue), read
-# backwards from a landed edit. Any other flow's workspace change ends the
-# walk: no revert rather than a wrong one.
+# feature); a test that passed on the program the fix found and is red now was
+# broken BY the fix (reject it, take that round alone back, re-diagnose with
+# the failure); a green test is the behavioural check a syntax-and-startup
+# "pass" never was. What the test said before is read from the record of runs
+# (stale_tests.round_that_broke); without a record no edit is blamed.
 
 
-def _fix_round_parent(commits: list[dict]) -> str:
-    """The tree before the latest run of fix-flow commits: the parent of the
-    oldest trailing commit a fix flow wrote. Commits that moved only mission
-    state (workspace_changed False — every save_mission makes one) are
-    stepped over. "" when the tail holds no fix commit."""
-    parent = ""
-    for row in reversed(commits or []):
-        if not row.get("workspace_changed", True):
-            continue
-        if flow_role(str(row.get("flow", "") or "")) != "edit":
-            break
-        parent = str(row.get("parent_sha", "") or "")
-    return parent
-
-
-def _load_fix_commits(effects: Any) -> list[dict]:
-    store = getattr(effects, "history", None)
-    working_dir = (
-        str(getattr(store, "working_dir", "") or "") if store is not None else ""
-    )
-    if not working_dir:
-        return []
-    from agent.history import reader
-
-    try:
-        return reader.load_commits(os.path.join(working_dir, ".agent"))
-    except Exception:  # noqa: BLE001 — no readable commits means no revert
-        logger.debug("history commits unreadable", exc_info=True)
-        return []
-
-
-async def _revert_fix_tree(effects: Any, trigger: str) -> str:
-    """Restore the workspace to the tree before the fix round through the
-    history store. Returns the commit the tree was restored to, "" when the
-    store cannot do it — the edit then stays, and the diagnosis is told."""
+async def _restore_tree(effects: Any, commit: str, trigger: str) -> bool:
+    """Take the workspace back to a recorded tree. False when the store cannot:
+    the edit then stays, and the diagnosis is told."""
     restore = getattr(effects, "history_restore", None)
-    if restore is None:
-        return ""
-    parent = _fix_round_parent(_load_fix_commits(effects))
-    if not parent:
-        return ""
+    if restore is None or not commit:
+        return False
     try:
-        ok = await restore(parent, trigger=trigger)
+        return await restore(commit, trigger=trigger)
     except Exception:  # noqa: BLE001 — a failed revert is reported, never raised
         logger.warning(
-            "authored test at landing: revert to %s failed", parent[:12], exc_info=True
+            "authored test at landing: revert to %s failed", commit[:12], exc_info=True
         )
-        return ""
-    return parent if ok else ""
+        return False
 
 
 def _failed_attempts_context(goal: Any) -> list[dict]:
@@ -3906,6 +3867,11 @@ async def _authored_test_at_landing(
         _run_authored_checks,
         _same_failure,
     )
+    from agent.actions.stale_tests import (
+        passed_once,
+        round_that_broke,
+        transients_in,
+    )
     from agent.persistence.models import NoteRecord
 
     rec = dict(getattr(goal, "authored_test", None) or {})
@@ -3934,7 +3900,6 @@ async def _authored_test_at_landing(
             report.strip().splitlines()[-1][:120] if report.strip() else "no output",
         )
         return None
-    was_green = rec.get("last_result") == "green"
     rec["last_result"] = "green" if observed.get("passed") else "red"
     rec["last_run"] = report
     goal.authored_test = rec
@@ -3945,13 +3910,15 @@ async def _authored_test_at_landing(
             goal.description[:50],
         )
         return None
-    if was_green:
+    log = await effects.workspace_log() or []
+    broke = round_that_broke(log, path, transients_in(log, mission))
+    if broke is not None:
         # §5.1: green before the edit, red after it — the fix broke the
         # behaviour the test protects. Reject it: revert the tree where the
         # store can, and re-diagnose with the failure as the evidence. The
         # test is never quarantined for this.
-        reverted = await _revert_fix_tree(
-            effects, trigger=f"authored test {path} regressed"
+        reverted = await _restore_tree(
+            effects, broke.before, trigger=f"authored test {path} regressed"
         )
         if goal.failed_attempts:
             goal.failed_attempts[-1].reason = (
@@ -3960,7 +3927,7 @@ async def _authored_test_at_landing(
             )
         state = (
             "The workspace was restored to the tree before the edit "
-            f"(commit {reverted[:12]})."
+            f"(commit {broke.before[:12]})."
             if reverted
             else "The edit is still in place (the history store could not restore the tree)."
         )
@@ -3994,10 +3961,12 @@ async def _authored_test_at_landing(
             f"'{goal.description[:50]}' — re-diagnosing",
             "needs_fix",
         )
-    if rec.get("red_evidence") and _same_failure(str(rec.get("red_evidence")), report):
-        # §1.1: red at the same assertion before and after the fix — the
-        # test never reached what the fix changed. Drop it now, before it
-        # vetoes a working feature; the play-test judges the fix.
+    if not passed_once(log, path) and _same_failure(
+        str(rec.get("red_evidence") or ""), report
+    ):
+        # §1.1: red at the same assertion before and after the fix, and never
+        # seen green — the test never reached what the fix changed. Drop it
+        # now, before it vetoes a working feature; the play-test judges the fix.
         rec["quarantined"] = (
             "red at the same assertion before and after the fix — the test "
             "never reached what the fix changed"

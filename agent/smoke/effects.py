@@ -218,11 +218,16 @@ class World(MockEffects):
         way = self.choices.pick("record", ["older", "of now", "not kept"])
         tests = [path for path in self._files if is_test_file(path)]
         command = "/bin/sh -c python -m pytest -q " + " ".join(tests)
+
+        def changed(*paths: str, by: str = "", round: int = 0) -> dict:
+            tree = {"changed": [*paths], "first": not round, "by": by}
+            return {**tree, "round": f"smoke/{round}", "before": "c0ffee"[:round]}
+
         log = [
-            {"changed": [".agent/mission.json"], "first": True},
-            {"changed": [*self._files], "first": False},
+            changed(".agent/mission.json"),
+            changed(*self._files, by="build_structure", round=1),
             {"command": command, "passed": True},
-            {"changed": ["water.py"], "first": False},
+            changed("water.py", by="patch", round=2),
         ]
         return {"older": log, "of now": log[:3], "not kept": None}[way]
 

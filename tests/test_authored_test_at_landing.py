@@ -17,23 +17,23 @@ the sweep runs the goal's authored test:
   - red at the SAME node, site and message as the stored red → the test
     never reached what the fix changed: dropped (advisory + relocated),
     the retest proceeds without the veto (1.1);
-  - red after having been green → the fix regressed it: the tree is
-    restored through the history store where it can be, the attempt is
-    booked as a regression, and the next diagnosis gets the failure (5.1);
-  - red for a new reason, never green → the play-test decides.
+  - red, and green on the program as the edit found it → the fix regressed
+    it: the tree is restored through the history store where it can be, the
+    attempt is booked as a regression, and the next diagnosis gets the
+    failure (5.1);
+  - any other red → the play-test decides.
+
+What the test said before the edit is read from the record of runs. It was a
+mark that only this hook wrote, so a green of days ago stood for "green before
+this edit" while the sweeps saw the test red (seven of the seven reversals
+stored by 2027-01-01; 23 rounds of edits went with them).
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from agent.actions import mission_actions
-from agent.actions.mission_actions import (
-    _fix_round_parent,
-    action_functional_sweep_next,
-)
+from agent.actions.mission_actions import action_functional_sweep_next
 from agent.actions.pipeline_actions import _failure_signature, _same_failure
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
@@ -67,6 +67,28 @@ RED_LINE_71 = (
     "1 failed in 0.11s\n"
 )
 GREEN = ".                                                                    [100%]\n1 passed in 0.09s\n"
+
+
+def _ran(passed: bool) -> dict:
+    return {"command": SH, "passed": passed}
+
+
+def _edit(round_: str, *paths: str, by: str = "patch", before: str = "") -> dict:
+    """A recorded change of the workspace (agent/history/reader.py)."""
+    changed = {"changed": list(paths), "first": False, "by": by, "round": round_}
+    return {**changed, "before": before or f"the tree before {round_}"}
+
+
+#: The diagnosis wrote the test, and the probe that armed it saw it fail.
+ARMED = [_edit("1", TEST_PATH, by="diagnose_issue"), _ran(False)]
+#: Every save_mission is a commit that moved only the mission's file.
+SAVED = _edit("9", ".agent/mission.json", by="mission_control")
+#: The round that lands in these tests: two files, by two of file_ops' flows.
+LANDED = [
+    _edit("8", "engine.py", before="c0"),
+    _edit("8", "verbs.py", by="rewrite", before="c1"),
+    SAVED,
+]
 
 
 def _goal(*, last_result: str = "") -> GoalRecord:
@@ -122,9 +144,24 @@ def _mission(goal: GoalRecord) -> MissionState:
     )
 
 
-def _effects(mission, run_output: str, rc: int, cls=MockEffects) -> MockEffects:
+class HistoryEffects(MockEffects):
+    """A MockEffects that can restore a tree, and records what it was asked."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.restored: list[tuple[str, str]] = []
+
+    async def history_restore(self, commit_sha: str, trigger: str = "") -> bool:
+        self.restored.append((commit_sha, trigger))
+        return True
+
+
+def _effects(
+    mission, run_output: str, rc: int, log=(*ARMED, *LANDED), cls=HistoryEffects
+) -> MockEffects:
     return cls(
         mission=mission,
+        workspace_log=None if log is None else list(log),
         commands={
             SH: CommandResult(return_code=rc, stdout=run_output, stderr="", command=SH)
         },
@@ -183,6 +220,20 @@ async def test_red_at_the_same_assertion_as_before_the_fix_drops_the_test():
 
 
 @pytest.mark.asyncio
+async def test_a_test_that_passed_once_reaches_the_code_and_is_not_dropped():
+    g = _goal()
+    m = _mission(g)
+    log = [*ARMED, _ran(True), _ran(False), *LANDED]
+    fx = _effects(m, RED_LINE_56, 1, log)
+
+    out = await action_functional_sweep_next(_sweep(fx, m))
+
+    assert out.result.get("needs_test") is True
+    assert _authored_check(g)["required"] is True
+    assert "quarantined" not in g.authored_test
+
+
+@pytest.mark.asyncio
 async def test_red_for_a_new_reason_stays_armed_and_the_play_test_decides():
     g = _goal()
     m = _mission(g)
@@ -198,62 +249,22 @@ async def test_red_for_a_new_reason_stays_armed_and_the_play_test_decides():
 
 # ── 5.1: green before the fix, red after → the fix is rejected ──────────
 
-
-class HistoryEffects(MockEffects):
-    """A MockEffects with a history store surface: a working dir for the
-    commit reader and a restore that records what it was asked."""
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.history = SimpleNamespace(working_dir="/tmp/x")
-        self.restored: list[tuple[str, str]] = []
-
-    async def history_restore(self, commit_sha: str, trigger: str = "") -> bool:
-        self.restored.append((commit_sha, trigger))
-        return True
-
-
-COMMITS = [
-    {
-        "commit_sha": "c0",
-        "parent_sha": "p0",
-        "flow": "interact",
-        "workspace_changed": True,
-    },
-    {
-        "commit_sha": "c1",
-        "parent_sha": "c0",
-        "flow": "patch",
-        "workspace_changed": True,
-    },
-    {
-        "commit_sha": "c2",
-        "parent_sha": "c1",
-        "flow": "rewrite",
-        "workspace_changed": True,
-    },
-    # Every save_mission is a commit that moved only .agent/mission.json.
-    {
-        "commit_sha": "c3",
-        "parent_sha": "c2",
-        "flow": "file_ops",
-        "workspace_changed": False,
-    },
-    {
-        "commit_sha": "c4",
-        "parent_sha": "c3",
-        "flow": "mission_control",
-        "workspace_changed": False,
-    },
-]
+#: An earlier round, after which the test was seen green.
+GREEN_SINCE = [*ARMED, _edit("5", "engine.py"), _ran(True)]
 
 
 @pytest.mark.asyncio
-async def test_a_regressed_test_rejects_the_fix_and_restores_the_tree(monkeypatch):
-    monkeypatch.setattr(mission_actions, "_load_fix_commits", lambda effects: COMMITS)
+@pytest.mark.parametrize(
+    "between",
+    [[], [_edit("6", "README.md", by="patch")], [_edit("6", "save.json", by="probe")]],
+    ids=["nothing", "a round that left the program alone", "a play test's save"],
+)
+async def test_the_round_that_broke_the_test_is_taken_back_alone(between):
     g = _goal(last_result="green")
     m = _mission(g)
-    fx = _effects(m, RED_LINE_71, 1, cls=HistoryEffects)
+    m.observed_transient_files = ["save.json"]
+    log = [*GREEN_SINCE, *between, *LANDED]
+    fx = _effects(m, RED_LINE_71, 1, log)
 
     out = await action_functional_sweep_next(_sweep(fx, m))
 
@@ -271,35 +282,48 @@ async def test_a_regressed_test_rejects_the_fix_and_restores_the_tree(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_without_a_history_store_the_regression_is_still_diagnosed():
+@pytest.mark.parametrize(
+    "log",
+    [
+        [*GREEN_SINCE, _ran(False), *LANDED],
+        [*GREEN_SINCE, _edit("6", "engine.py"), *LANDED],
+        [*GREEN_SINCE, _edit("8", "tests/test_other.py"), SAVED],
+        [*GREEN_SINCE, *LANDED, _edit("9", "engine.py", by="mission_control")],
+        None,
+    ],
+    ids=[
+        "it was red before the edit",
+        "another round changed the program since",
+        "the edit changed nothing it speaks of",
+        "the last change is no edit's",
+        "no record is kept",
+    ],
+)
+async def test_an_edit_that_is_not_known_to_have_broken_the_test_stays(log):
+    """And no diagnosis is told that it did."""
     g = _goal(last_result="green")
     m = _mission(g)
-    fx = _effects(m, RED_LINE_71, 1)
+    fx = _effects(m, RED_LINE_71, 1, log)
+
+    out = await action_functional_sweep_next(_sweep(fx, m))
+
+    assert fx.restored == []
+    assert out.context_updates["dispatch_config"]["flow"] == "interact"
+    assert "regressed" not in g.failed_attempts[-1].reason
+    assert g.authored_test["last_result"] == "red"
+
+
+@pytest.mark.asyncio
+async def test_an_edit_that_cannot_be_taken_back_is_still_diagnosed():
+    g = _goal(last_result="green")
+    m = _mission(g)
+    fx = _effects(m, RED_LINE_71, 1, [*GREEN_SINCE, *LANDED], cls=MockEffects)
 
     out = await action_functional_sweep_next(_sweep(fx, m))
 
     dc = out.context_updates["dispatch_config"]
     assert dc["flow"] == "diagnose_issue"
-
-
-def test_the_fix_round_parent_is_the_tree_before_the_trailing_fix_commits():
-    assert _fix_round_parent(COMMITS) == "c0"
-    # A non-fix workspace change at the tail: nothing to revert to.
-    assert (
-        _fix_round_parent(
-            COMMITS[:3]
-            + [
-                {
-                    "commit_sha": "x",
-                    "parent_sha": "c2",
-                    "flow": "interact",
-                    "workspace_changed": True,
-                }
-            ]
-        )
-        == ""
-    )
-    assert _fix_round_parent([]) == ""
+    assert "still in place" in dc["what_happened"]
 
 
 # ── no authored test, or one that cannot run → unchanged ────────────────

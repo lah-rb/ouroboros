@@ -232,8 +232,10 @@ def get_turn(agent_dir: str, ref: str) -> Optional[dict]:
 
 def workspace_log(agent_dir: str) -> list[dict]:
     """What was run in the workspace and what changed in it, oldest first:
-    ``{"command", "passed"}`` for a command, ``{"changed": [path], "first"}`` for
-    a recorded tree, ``first`` for the one the mission started from."""
+    ``{"command", "passed"}`` for a command; for a recorded tree ``{"changed":
+    [path], "first", "by", "round", "before"}``: whether it is the one the mission
+    started from, the flow that made the change, the dispatch it was made in, and
+    the commit of the tree it was made to."""
     commands = [
         {
             "command": e.get("command", ""),
@@ -247,6 +249,9 @@ def workspace_log(agent_dir: str) -> list[dict]:
         {
             "changed": [c["path"] for c in json.loads(row["changes_json"] or "[]")],
             "first": not row["parent_sha"],
+            "by": row["flow"],
+            "round": f"{row['run_id']}/{row['cycle']}",
+            "before": row["parent_sha"],
             "_history": row,
         }
         for row in load_commits(agent_dir)
