@@ -38,7 +38,7 @@ from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
 )
-from agent.actions.stale_tests import RED_TEST_SIGNATURE
+from agent.actions.stale_tests import RED_TEST_SIGNATURE, red_test_goal
 
 logger = logging.getLogger(__name__)
 
@@ -3877,7 +3877,12 @@ async def _authored_test_at_landing(
     rec = dict(getattr(goal, "authored_test", None) or {})
     command = str(rec.get("command", "") or "")
     path = str(rec.get("path", "") or "")
-    if not command or effects is None or rec.get("quarantined"):
+    # Dropped or settled apart (stale_tests.settle_apart), it is not this goal's any more.
+    holds = any(
+        c.get("source") == "authored" and c.get("required", True)
+        for c in goal.acceptance_checks
+    )
+    if not command or effects is None or not holds:
         return None
     observed = await _run_authored_checks(
         effects,
@@ -6190,13 +6195,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                 skipped += 1
             continue
         if sig.startswith(RED_TEST_SIGNATURE):
-            filed = quality_goal(
-                description=_text,
-                origin="quality_gate",
-                finding_signature=sig,
-                associated_files=[task["file"]],
-                verification_evidence=evidence,
-            )
+            filed = red_test_goal(task)
             filed.gate_failures = 1
             mission.goals.append(filed)
             filed_now += 1

@@ -13,8 +13,8 @@ a goal), is a row of the gate's evidence and a finding that no summary talks
 away: the gate ends rejected with it (operator, 2027-01-01).
 
 WHICH SIDE IS WRONG IS NOT KNOWN HERE. The finding holds the test, its source and
-what it printed, and becomes a quality goal: quality_sweep_next has it diagnosed,
-the diagnosis names the program's file or the test's, file_ops edits the one it
+what it printed, and becomes a quality goal (red_test_goal; settle_apart files the
+same one for a goal's own test): quality_sweep_next has it diagnosed, the diagnosis names the program's file or the test's, file_ops edits the one it
 names, and the next gate runs the test again. A test that stays red opens its goal
 again, until the mission parks with it.
 
@@ -47,7 +47,9 @@ from agent.actions.authored_test_actions import (
 from agent.actions.check_result import check_result
 from agent.effects.protocol import command_output
 from agent.flow_facts import flow_role
+from agent.goal_factory import quality_goal
 from agent.models import StepInput, StepOutput
+from agent.persistence.models import GoalRecord
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +227,40 @@ def red_test_finding(path: str, command: str, source: str, last_run: str) -> dic
             ),
         ],
     }
+
+
+def red_test_goal(red: dict) -> GoalRecord:
+    """The goal a red test is settled by: a diagnosis of the test and the program,
+    an edit of the one it names, and the gate's next run of the file."""
+    return quality_goal(
+        description=red["description"],
+        origin="quality_gate",
+        finding_signature=red["signature"],
+        associated_files=[red["file"]],
+        verification_evidence=red["verification_evidence"],
+    )
+
+
+async def settle_apart(effects, mission, goal: GoalRecord, printed: str) -> None:
+    """The goal's own test may no longer hold the goal up. It stays where it is,
+    loses its veto, and becomes a goal of its own: the one the gate would file for
+    a red test, opened now. ``printed`` is its failure; "" when it could not be run,
+    which is not red: then no goal is made."""
+    for check in goal.acceptance_checks:
+        if check.get("source") == "authored":
+            check["required"] = False
+    if not printed:
+        return
+    path, command = goal.authored_test["path"], goal.authored_test["command"]
+    source = (await effects.read_file(path)).content or ""
+    red = red_test_finding(path, command, source, printed)
+    there = {g.finding_signature: g for g in mission.goals}.get(red["signature"])
+    if there is None:
+        mission.goals.append(red_test_goal(red))
+        return
+    there.verification_evidence = red["verification_evidence"]
+    if there.status == "complete":
+        there.reopen()
 
 
 def with_red_tests(fix_tasks: list, red_tests: list[dict]) -> list:

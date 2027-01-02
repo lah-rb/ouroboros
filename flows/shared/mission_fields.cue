@@ -225,8 +225,8 @@ mission_fields: {
 		owed: {
 			"contention_actions._retire_checks":            "takes the checks of a goal that lost out: retire(check, why)"
 			"mission_actions._authored_test_at_landing":    "switches the authored check off: retire(check, why)"
-			"pipeline_actions.action_gate_goal_acceptance": "switches the authored check off: retire(check, why)"
-			"pipeline_actions.action_reconcile_acceptance": "switches one off and takes another out: retire(check, why)"
+			"pipeline_actions.action_reconcile_acceptance": "takes a derived check out: retire(check, why)"
+			"stale_tests.settle_apart":                     "switches the authored check off: retire(check, why)"
 			"mission_actions._sweep_first_test":            "adds a required check no grounding saw"
 		}
 	}
@@ -379,10 +379,6 @@ mission_fields: {
 		ruling: "owner"
 		why:    "raise_warning finds the one there is, re-arms it and gives it up after its attempts"
 		by: ["models.raise_warning"]
-		owed: {
-			"pipeline_actions.action_gate_goal_acceptance": "appends a record itself, so one finding can stand twice"
-			"pipeline_actions.action_reconcile_acceptance": "appends a record itself, so one finding can stand twice"
-		}
 	}
 	"pending_warnings[].status": {
 		ruling: "transition"

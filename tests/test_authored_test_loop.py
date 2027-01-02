@@ -35,10 +35,11 @@ from agent.actions.authored_test_actions import (
 )
 from agent.actions.diagnosis_session_actions import action_gate_author_test
 from agent.actions.pipeline_actions import (
-    _AUTHORED_QUARANTINE_K,
+    _AUTHORED_CONFLICTS_K,
     action_gate_goal_acceptance,
     action_reconcile_acceptance,
 )
+from agent.actions.stale_tests import red_test_finding, red_test_goal
 from agent.effects.mock import MockEffects
 from agent.effects.protocol import CommandResult
 from agent.models import FlowMeta, StepInput
@@ -865,8 +866,13 @@ def _reconcile_si(mission, effects, command):
     )
 
 
+def _apart(mission) -> list[GoalRecord]:
+    """The goals that settle a red test by itself, as the gate files them."""
+    return [g for g in mission.goals if g.finding_signature.startswith("red-test:")]
+
+
 @pytest.mark.asyncio
-async def test_an_authored_test_is_never_disarmed_only_quarantined():
+async def test_an_authored_test_is_never_disarmed_only_settled_apart():
     """Disarm exists to wear out mis-grounded REPLAY checks. Deleting the one
     check with a verified negative control — after two contradicting LLM
     verdicts — would silently destroy the goal's only ground truth."""
@@ -883,20 +889,34 @@ async def test_an_authored_test_is_never_disarmed_only_quarantined():
     m = _mission(goal)
     fx = MockEffects(mission=m)
 
-    for round_no in range(1, _AUTHORED_QUARANTINE_K + 1):
+    for round_no in range(1, _AUTHORED_CONFLICTS_K + 1):
         out = await action_reconcile_acceptance(_reconcile_si(m, fx, TEST_CMD))
         assert any(
             c.get("source") == "authored" for c in goal.acceptance_checks
         ), f"round {round_no}: the authored test must never be removed"
 
-    quarantined = goal.acceptance_checks[0]
-    assert quarantined["required"] is False, "demoted to advisory, not deleted"
+    assert goal.acceptance_checks[0]["required"] is False, "advisory, not deleted"
     assert out.result["now_ok"] is True, "an advisory check may not hold the veto"
-    warn = [w for w in m.pending_warnings if w.kind == "authored_test_contradicted"]
-    assert warn, "the dispute must reach a reader through the warning channel"
-    # The subject must name the TEST, not its invocation — a reader scanning
-    # warnings wants a filename, not 90 characters of pytest command.
-    assert warn[0].subject == TEST_PATH
+    (red,) = _apart(m)
+    assert red.finding_signature == f"red-test:{TEST_PATH}"
+    assert (red.type, red.status) == ("quality", "incomplete")
+    assert red.associated_files == [TEST_PATH]
+
+
+@pytest.mark.asyncio
+async def test_a_test_that_was_settled_once_is_opened_again_with_its_new_failure():
+    goal = _armed_goal(0)
+    settled = red_test_goal(red_test_finding(TEST_PATH, TEST_CMD, "", "an old run"))
+    settled.status = "complete"
+    m = _mission(goal)
+    m.goals.append(settled)
+    fx = MockEffects(mission=m)
+    for _ in range(_AUTHORED_CONFLICTS_K):
+        await action_reconcile_acceptance(
+            _reconcile_si_out(m, fx, TEST_CMD, _ASSERT_OUTPUT)
+        )
+    assert _apart(m) == [settled] and settled.status == "incomplete"
+    assert "an old run" not in settled.verification_evidence
 
 
 @pytest.mark.asyncio
@@ -1199,19 +1219,33 @@ async def test_an_unsatisfiable_test_is_demoted_on_effort_not_only_contradiction
     assert out.context_updates["goal_acceptance_checks"][0]["required"] is False
     # Nothing deleted — the test stays readable and on the goal.
     assert goal.authored_test["path"] == TEST_PATH
-    warn = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
-    assert warn, "the dispute must reach a reader"
+    (red,) = _apart(m)
     # §15.2: the evidence is what the run showed, not an inference from a count.
-    assert "exit 1" in warn[0].evidence and "AssertionError" in warn[0].evidence
+    assert "exit 1" in red.verification_evidence
+    assert "AssertionError" in red.verification_evidence
+
+
+@pytest.mark.asyncio
+async def test_a_test_that_could_not_be_run_holds_nothing_up_and_is_not_called_red():
+    from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
+
+    goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
+    m = _mission(goal)
+    no_pytest = _cmd(1, "/usr/bin/python: No module named pytest")
+    fx = MockEffects(mission=m, commands={_CEILING_RUN: no_pytest})
+
+    await action_gate_goal_acceptance(_si(fx))
+
+    assert goal.acceptance_checks[0]["required"] is False
+    assert _apart(m) == []
 
 
 @pytest.mark.asyncio
 async def test_a_green_authored_test_is_not_demoted_at_the_ceiling():
     """FIX_LIST tier_20260924 §15.1. The ceiling demoted on the attempt COUNT
     and wrote "has stayed RED" without running the test. Live 2026-09-29 the
-    test was GREEN, and the authored_test_unsatisfied warning's diagnosis
-    spent 59 minutes confirming it. A green test is not what blocks the goal,
-    so it stays armed and no warning is raised."""
+    test was GREEN, and a diagnosis spent 59 minutes confirming it. A green
+    test is not what blocks the goal, so it stays armed."""
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
@@ -1221,16 +1255,14 @@ async def test_a_green_authored_test_is_not_demoted_at_the_ceiling():
     await action_gate_goal_acceptance(_si(fx))
 
     assert goal.acceptance_checks[0]["required"] is True
-    assert not [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
+    assert _apart(m) == []
 
 
 @pytest.mark.asyncio
-async def test_the_quarantine_warning_carries_the_test_and_its_failure():
-    """FIX_LIST tier_20260924 §1.4. The warning is the whole of what the
-    follow-up diagnosis is given, and it used to be two sentences about a
-    file that had just been moved where a trace cannot reach. That diagnosis
-    (6887) invented the assertion. The source is read BEFORE the move, and
-    the failing output of the round rides with it."""
+async def test_the_goal_of_a_red_test_carries_the_test_and_its_failure():
+    """FIX_LIST tier_20260924 §1.4. Its diagnosis was once given two sentences
+    about a file that had just been moved where a trace cannot reach, and it
+    (6887) invented the assertion."""
     source = "def test_quit_writes_save():\n    assert saved() == 'look'\n"
     failure = (
         "tests/test_quit_saves.py:2: AssertionError\n"
@@ -1249,18 +1281,21 @@ async def test_the_quarantine_warning_carries_the_test_and_its_failure():
     m = _mission(goal)
     fx = MockEffects(mission=m, files={TEST_PATH: source})
 
-    for _ in range(_AUTHORED_QUARANTINE_K):
+    for _ in range(_AUTHORED_CONFLICTS_K):
         await action_reconcile_acceptance(_reconcile_si_out(m, fx, TEST_CMD, failure))
 
-    (warn,) = [w for w in m.pending_warnings if w.kind == "authored_test_contradicted"]
-    assert TEST_PATH in warn.evidence
-    assert TEST_CMD in warn.evidence
-    assert "assert saved() == 'look'" in warn.evidence
-    assert "E   assert 'examine' == 'look'" in warn.evidence
+    (red,) = _apart(m)
+    for shown in (
+        TEST_PATH,
+        TEST_CMD,
+        "assert saved() == 'look'",
+        "E   assert 'examine' == 'look'",
+    ):
+        assert shown in red.verification_evidence
 
 
 @pytest.mark.asyncio
-async def test_the_ceiling_warning_carries_the_test_source():
+async def test_at_the_ceiling_the_goal_carries_the_test_source():
     from agent.actions.pipeline_actions import _AUTHORED_ATTEMPT_CEILING
 
     goal = _armed_goal(_AUTHORED_ATTEMPT_CEILING)
@@ -1273,8 +1308,8 @@ async def test_the_ceiling_warning_carries_the_test_source():
 
     await action_gate_goal_acceptance(_si(fx))
 
-    (warn,) = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
-    assert "assert wins_the_fight()" in warn.evidence
+    (red,) = _apart(m)
+    assert "assert wins_the_fight()" in red.verification_evidence
 
 
 @pytest.mark.asyncio
@@ -1316,7 +1351,7 @@ async def test_the_ceiling_leaves_a_test_alone_while_the_fixer_has_a_fair_run():
     await action_gate_goal_acceptance(_si(fx))
 
     assert goal.acceptance_checks[0]["required"] is True
-    assert not [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
+    assert _apart(m) == []
     assert not fx.calls_to("run_command"), "below the ceiling nothing is run"
 
 
@@ -1331,8 +1366,7 @@ async def test_the_ceiling_does_not_fire_twice():
     await action_gate_goal_acceptance(_si(fx))
     await action_gate_goal_acceptance(_si(fx))
 
-    warn = [w for w in m.pending_warnings if w.kind == "authored_test_unsatisfied"]
-    assert len(warn) == 1, "a demoted check must not re-raise on every pass"
+    assert len(_apart(m)) == 1, "a demoted check must not be raised on every pass"
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -1508,7 +1542,9 @@ def _reconcile_si_out(mission, effects, command, stdout):
 async def test_a_harness_red_never_counts_as_a_contradiction():
     """THE DEFECT, exactly as it ran. Three correct tests were disarmed because
     a FileNotFoundError in setup was counted as the test disagreeing with the
-    evaluator. It disagreed with nothing — it never reached its assertion."""
+    evaluator. It disagreed with nothing — it never reached its assertion. So
+    it is settled apart at once: with its veto the goal could never complete,
+    and the goal that repairs the test comes after it."""
     check = {
         "command": TEST_CMD,
         "name": "authored regression test",
@@ -1522,21 +1558,18 @@ async def test_a_harness_red_never_counts_as_a_contradiction():
     m = _mission(goal)
     fx = MockEffects(mission=m)
 
-    for _ in range(_AUTHORED_QUARANTINE_K + 2):
-        await action_reconcile_acceptance(
-            _reconcile_si_out(m, fx, TEST_CMD, _FNF_OUTPUT)
-        )
+    out = await action_reconcile_acceptance(
+        _reconcile_si_out(m, fx, TEST_CMD, _FNF_OUTPUT)
+    )
 
     assert goal.acceptance_conflicts.get(TEST_CMD, 0) == 0, "harness red must not count"
-    assert goal.acceptance_checks[0]["required"] is True, "it keeps its veto"
-    kinds = [w.kind for w in m.pending_warnings]
-    assert "authored_test_harness_broken" in kinds
-    assert "authored_test_contradicted" not in kinds
+    assert goal.acceptance_checks[0]["required"] is False and out.result["now_ok"]
+    (red,) = _apart(m)
+    assert "FileNotFoundError" in red.verification_evidence
 
 
 @pytest.mark.asyncio
-async def test_an_assertion_red_still_quarantines_as_before():
-    """The change must not weaken the case the quarantine exists for."""
+async def test_an_assertion_red_is_settled_apart_after_it_was_counted():
     check = {
         "command": TEST_CMD,
         "name": "authored regression test",
@@ -1550,14 +1583,14 @@ async def test_an_assertion_red_still_quarantines_as_before():
     m = _mission(goal)
     fx = MockEffects(mission=m)
 
-    for _ in range(_AUTHORED_QUARANTINE_K):
+    for _ in range(_AUTHORED_CONFLICTS_K):
         await action_reconcile_acceptance(
             _reconcile_si_out(m, fx, TEST_CMD, _ASSERT_OUTPUT)
         )
 
-    assert goal.acceptance_conflicts[TEST_CMD] == _AUTHORED_QUARANTINE_K
+    assert goal.acceptance_conflicts[TEST_CMD] == _AUTHORED_CONFLICTS_K
     assert goal.acceptance_checks[0]["required"] is False
-    assert "authored_test_contradicted" in [w.kind for w in m.pending_warnings]
+    assert len(_apart(m)) == 1
 
 
 # ── the brief's earned rules ──────────────────────────────────────────
@@ -1697,13 +1730,9 @@ async def test_a_stdin_block_never_counts_as_a_contradiction():
     )
     m = _mission(goal)
     fx = MockEffects(mission=m)
-    for _ in range(_AUTHORED_QUARANTINE_K + 1):
-        await action_reconcile_acceptance(
-            _reconcile_si_out(m, fx, TEST_CMD, _STDIN_OUTPUT)
-        )
+    await action_reconcile_acceptance(_reconcile_si_out(m, fx, TEST_CMD, _STDIN_OUTPUT))
     assert goal.acceptance_conflicts.get(TEST_CMD, 0) == 0
-    assert goal.acceptance_checks[0]["required"] is True
-    assert "authored_test_harness_broken" in [w.kind for w in m.pending_warnings]
+    assert len(_apart(m)) == 1
 
 
 def test_a_bare_oserror_from_product_code_still_arms():
@@ -2020,43 +2049,15 @@ async def test_a_positive_answer_holds_only_for_the_interpreter_that_gave_it(sec
 
 
 @pytest.mark.asyncio
-async def test_quarantine_relocates_the_file_out_of_the_deliverable():
-    """Quarantine must MOVE the test to .agent/quarantine/, not leave it in
-    tests/. A demoted-but-present file keeps `pytest tests/` red in the
-    shipped tree, and downstream scanners read its imports as project
-    imports — the deepseek 2026-08-22 quality gate saw the abandoned test's
-    `import pytest` and 'fixed' it by adding pytest to the game's RUNTIME
-    dependencies. .agent/ is outside staging and scans; the warning names
-    the new location so the dispute stays readable."""
-    from agent.effects.protocol import CommandResult
-
-    check = {
-        "command": TEST_CMD,
-        "name": "authored regression test",
-        "required": True,
-        "source": "authored",
-    }
-    goal = _goal(
-        acceptance_checks=[check],
-        authored_test={"path": TEST_PATH, "command": TEST_CMD},
-    )
+async def test_a_contradicted_test_stays_where_it_is():
+    """It was moved to .agent/quarantine/, where the diagnosis of it could not
+    follow and the gate no longer ran it. What reads a test's imports as the
+    project's is kept from it otherwise (tests/test_failed_gate_blocks_completion.py).
+    """
+    goal = _armed_goal(0)
     m = _mission(goal)
-    dest = f".agent/quarantine/{TEST_PATH.rsplit('/', 1)[-1]}"
-    fx = MockEffects(
-        mission=m,
-        commands={
-            f"mv {TEST_PATH} {dest}": CommandResult(
-                return_code=0, stdout="", stderr="", command="mv"
-            )
-        },
-    )
-
-    for _ in range(_AUTHORED_QUARANTINE_K):
+    fx = MockEffects(mission=m)
+    for _ in range(_AUTHORED_CONFLICTS_K):
         await action_reconcile_acceptance(_reconcile_si(m, fx, TEST_CMD))
-
-    moves = [c for c in fx.calls_to("run_command") if c.args["command"][0] == "mv"]
-    assert moves, "quarantine must issue the relocation"
-    assert moves[0].args["command"] == ["mv", TEST_PATH, dest]
-    assert any(d.args["path"] == ".agent/quarantine" for d in fx.calls_to("makedirs"))
-    warn = [w for w in m.pending_warnings if w.kind == "authored_test_contradicted"]
-    assert ".agent/quarantine" in warn[0].prescribed_fix
+    assert len(_apart(m)) == 1
+    assert fx.calls_to("run_command") == [] and fx.calls_to("makedirs") == []

@@ -344,6 +344,20 @@ async def test_a_goal_without_an_authored_test_is_untouched():
 
 
 @pytest.mark.asyncio
+async def test_a_test_that_is_settled_apart_is_not_run_for_this_goal():
+    """It lost its veto and is another goal's matter (authored_test_settled_apart)."""
+    g = _goal()
+    _authored_check(g)["required"] = False
+    m = _mission(g)
+    fx = _effects(m, RED_LINE_56, 1)
+
+    out = await action_functional_sweep_next(_sweep(fx, m))
+
+    assert out.context_updates["dispatch_config"]["flow"] == "interact"
+    assert fx.calls_to("run_command") == [] and m.notes == []
+
+
+@pytest.mark.asyncio
 async def test_a_test_that_cannot_run_is_left_unjudged():
     g = _goal(last_result="green")
     m = _mission(g)

@@ -551,12 +551,17 @@ mission_units: {
 			"architecture.modules[].file",
 			"architecture.{creation_order,transient_files}",
 			"goals[].failed_attempts[].{crashed,flow}",
-			"goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,id,type}",
+			"goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status,type}",
 			"observed_transient_files",
 		]
 		writes: {
+			"goals": ["append"]
 			"goals[].acceptance_checks": ["change"]
-			"pending_warnings": ["append"]
+			"goals[].last_completed_at": ["set"]
+			"goals[].reports": ["clear"]
+			"goals[].retired_reports": ["append"]
+			"goals[].status": ["set"]
+			"goals[].verification_evidence": ["set"]
 		}
 	}
 	gate_reground_criteria: {
@@ -902,13 +907,18 @@ mission_units: {
 		}
 	}
 	reconcile_acceptance: {
-		reads: ["goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id}"]
+		reads: ["goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status}"]
 		writes: {
+			"goals": ["append"]
 			"goals[].acceptance_checks": ["remove", "change"]
 			"goals[].acceptance_conflicts": ["raise", "remove"]
 			"goals[].acceptance_grounded": ["clear"]
+			"goals[].last_completed_at": ["set"]
+			"goals[].reports": ["clear"]
+			"goals[].retired_reports": ["append"]
+			"goals[].status": ["set"]
+			"goals[].verification_evidence": ["set"]
 			"notes": ["append"]
-			"pending_warnings": ["append"]
 		}
 	}
 	record_unresolved_fix_target: {

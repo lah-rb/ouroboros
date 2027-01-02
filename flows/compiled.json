@@ -3472,15 +3472,30 @@
         "architecture.modules[].file",
         "architecture.{creation_order,transient_files}",
         "goals[].failed_attempts[].{crashed,flow}",
-        "goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,id,type}",
+        "goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status,type}",
         "observed_transient_files"
       ],
       "writes": {
+        "goals": [
+          "append"
+        ],
         "goals[].acceptance_checks": [
           "change"
         ],
-        "pending_warnings": [
+        "goals[].last_completed_at": [
+          "set"
+        ],
+        "goals[].reports": [
+          "clear"
+        ],
+        "goals[].retired_reports": [
           "append"
+        ],
+        "goals[].status": [
+          "set"
+        ],
+        "goals[].verification_evidence": [
+          "set"
         ]
       }
     },
@@ -4035,9 +4050,12 @@
     },
     "reconcile_acceptance": {
       "reads": [
-        "goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id}"
+        "goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status}"
       ],
       "writes": {
+        "goals": [
+          "append"
+        ],
         "goals[].acceptance_checks": [
           "remove",
           "change"
@@ -4049,10 +4067,22 @@
         "goals[].acceptance_grounded": [
           "clear"
         ],
-        "notes": [
+        "goals[].last_completed_at": [
+          "set"
+        ],
+        "goals[].reports": [
+          "clear"
+        ],
+        "goals[].retired_reports": [
           "append"
         ],
-        "pending_warnings": [
+        "goals[].status": [
+          "set"
+        ],
+        "goals[].verification_evidence": [
+          "set"
+        ],
+        "notes": [
           "append"
         ]
       }
@@ -6417,8 +6447,8 @@
       "owed": {
         "contention_actions._retire_checks": "takes the checks of a goal that lost out: retire(check, why)",
         "mission_actions._authored_test_at_landing": "switches the authored check off: retire(check, why)",
-        "pipeline_actions.action_gate_goal_acceptance": "switches the authored check off: retire(check, why)",
-        "pipeline_actions.action_reconcile_acceptance": "switches one off and takes another out: retire(check, why)",
+        "pipeline_actions.action_reconcile_acceptance": "takes a derived check out: retire(check, why)",
+        "stale_tests.settle_apart": "switches the authored check off: retire(check, why)",
         "mission_actions._sweep_first_test": "adds a required check no grounding saw"
       }
     },
@@ -6646,11 +6676,7 @@
       "why": "raise_warning finds the one there is, re-arms it and gives it up after its attempts",
       "by": [
         "models.raise_warning"
-      ],
-      "owed": {
-        "pipeline_actions.action_gate_goal_acceptance": "appends a record itself, so one finding can stand twice",
-        "pipeline_actions.action_reconcile_acceptance": "appends a record itself, so one finding can stand twice"
-      }
+      ]
     },
     "pending_warnings[].status": {
       "ruling": "transition",
@@ -14004,15 +14030,30 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "goals[].failed_attempts[].{crashed,flow}",
-            "goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,id,type}",
+            "goals[].{acceptance_checks,acceptance_derive_attempts,acceptance_grounded,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status,type}",
             "observed_transient_files"
           ],
           "writes": {
+            "goals": [
+              "append"
+            ],
             "goals[].acceptance_checks": [
               "change"
             ],
-            "pending_warnings": [
+            "goals[].last_completed_at": [
+              "set"
+            ],
+            "goals[].reports": [
+              "clear"
+            ],
+            "goals[].retired_reports": [
               "append"
+            ],
+            "goals[].status": [
+              "set"
+            ],
+            "goals[].verification_evidence": [
+              "set"
             ]
           }
         },
@@ -14383,9 +14424,12 @@
         "params": {},
         "mission": {
           "reads": [
-            "goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id}"
+            "goals[].{acceptance_checks,acceptance_conflicts,authored_test,description,finding_signature,id,last_completed_at,reports,retired_reports,status}"
           ],
           "writes": {
+            "goals": [
+              "append"
+            ],
             "goals[].acceptance_checks": [
               "remove",
               "change"
@@ -14397,10 +14441,22 @@
             "goals[].acceptance_grounded": [
               "clear"
             ],
-            "notes": [
+            "goals[].last_completed_at": [
+              "set"
+            ],
+            "goals[].reports": [
+              "clear"
+            ],
+            "goals[].retired_reports": [
               "append"
             ],
-            "pending_warnings": [
+            "goals[].status": [
+              "set"
+            ],
+            "goals[].verification_evidence": [
+              "set"
+            ],
+            "notes": [
               "append"
             ]
           }

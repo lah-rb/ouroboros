@@ -68,9 +68,9 @@ def _si(fx, goal_id="g1") -> StepInput:
 def test_threshold_exceeds_a_quarantine():
     """Operator: 'larger than what a single quarantine requires' — the
     strongest existing wear-out bound is 3 contradictions."""
-    from agent.actions.pipeline_actions import _AUTHORED_QUARANTINE_K
+    from agent.actions.pipeline_actions import _AUTHORED_CONFLICTS_K
 
-    assert _RETEST_STREAK_ESCALATE == _AUTHORED_QUARANTINE_K + 1
+    assert _RETEST_STREAK_ESCALATE == _AUTHORED_CONFLICTS_K + 1
 
 
 @pytest.mark.asyncio

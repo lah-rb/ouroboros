@@ -2077,8 +2077,7 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
     # does not cover.
     #
     # So bound it on EFFORT as well as contradiction: past the ceiling the
-    # authored check goes advisory and the dispute is raised, exactly as the
-    # quarantine would have. Nothing is deleted; the test stays readable.
+    # test is settled apart, as a contradicted one is.
     if getattr(goal, "authored_test", None) and checks:
         # FIX attempts: a round that edited nothing, or that crashed, is no
         # evidence about the test.
@@ -2095,11 +2094,10 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
             if c.get("source") == "authored" and c.get("required", True)
         ]
         # RUN IT BEFORE CALLING IT RED (FIX_LIST tier_20260924 §15.1/§15.2).
-        # The ceiling used to demote on the attempt COUNT alone and write
-        # "has stayed RED" into the warning without running anything. Live
-        # 2026-09-29 the test was GREEN, and the warning's diagnosis spent 59
-        # minutes confirming that. A green test at the ceiling is not the
-        # blocker — leave it armed; the evidence states what the run showed.
+        # The ceiling used to demote on the attempt COUNT alone, without
+        # running anything. Live 2026-09-29 the test was GREEN, and a diagnosis
+        # spent 59 minutes confirming that. A green test at the ceiling is not
+        # the blocker — leave it armed; the evidence states what the run showed.
         observed = (
             await _run_authored_checks(
                 effects,
@@ -2119,38 +2117,12 @@ async def action_gate_goal_acceptance(step_input: StepInput) -> StepOutput:
                 goal.description[:50],
             )
         elif observed is not None:
-            from agent.actions.authored_test_actions import authored_test_exhibit
-            from agent.persistence.models import WarningRecord
+            from agent.actions.stale_tests import settle_apart
 
-            exhibit = await authored_test_exhibit(effects, goal)
-            for c in armed:
-                c["required"] = False
-            mission.pending_warnings.append(
-                WarningRecord(
-                    kind="authored_test_unsatisfied",
-                    subject=str(
-                        getattr(goal, "authored_test", {}).get("path") or goal.id
-                    )[:120],
-                    evidence=(
-                        f"The authored regression test for "
-                        f"'{goal.description[:70]}' was run at the attempt "
-                        f"ceiling ({attempts} fix attempts) and did not pass:\n"
-                        f"{observed['report']}\n"
-                        f"The behaviour never passed either, so the "
-                        f"contradiction quarantine could not fire. Either the "
-                        f"fix is genuinely out of reach, or the test cannot "
-                        f"reach the state it asserts (e.g. it drives a "
-                        f"scenario that cannot succeed)."
-                        + (f"\n\n{exhibit}" if exhibit else "")
-                    ),
-                    prescribed_fix=(
-                        "Read the test and decide which: repair the code, or "
-                        "correct the test's scenario. It has been demoted to "
-                        "advisory so the goal is no longer blocked by it."
-                    ),
-                    source_flow="gate_goal_acceptance",
-                )
-            )
+            (ran,) = observed["outcomes"]
+            red = pytest_output.gave_verdict(ran, observed["report"])
+            printed = observed["report"] if red else ""
+            await settle_apart(effects, mission, goal, printed)
             logger.warning(
                 "goal-acceptance: authored test DEMOTED after %d fix attempts "
                 "without passing ('%s') — goal was blocked, not contradicted",
@@ -2383,12 +2355,12 @@ _ACCEPTANCE_DISARM_K = 2  # behavior-refutes-check disarm threshold (cf _SHAPE_R
 # cap the evaluator judges alone, as before, but the goal record says so.
 _ACCEPTANCE_DERIVE_MAX = 2
 # An AUTHORED test is never disarmed — at this many contradictions it is
-# demoted to advisory and the dispute is raised as a warning. Higher than the
-# disarm threshold because a check with a verified negative control deserves
-# more benefit of the doubt than one derived from a transcript.
-_AUTHORED_QUARANTINE_K = 3
+# settled apart (stale_tests.settle_apart). Higher than the disarm threshold
+# because a check with a verified negative control deserves more benefit of the
+# doubt than one derived from a transcript.
+_AUTHORED_CONFLICTS_K = 3
 # Failed fix attempts after which an authored test that has NEVER passed goes
-# advisory regardless of what the evaluator said. The contradiction quarantine
+# advisory regardless of what the evaluator said. The contradiction count
 # above needs goal_met=true to fire; this covers the case where the behaviour
 # fails too, which is the only way an authored test can immortalize a goal.
 # Four gives the fixer a fair run (the stuck-goal escalation has fired twice
@@ -2410,8 +2382,7 @@ async def _run_authored_checks(
     A check that could not be run at all is NOT a pass — the ceiling exists so
     an unrunnable or red test cannot block a goal forever — but it is counted
     in ``unrun`` (outcome DID_NOT_RUN) and the report says it could not run
-    rather than calling it red. The output is kept whole: the warning it feeds
-    is read by a diagnosis.
+    rather than calling it red. The output is kept whole: a diagnosis reads it.
     """
     from agent.actions.cold_floor import ColdFloorError, cold_floor
 
@@ -2607,22 +2578,19 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
     # verified against anything. An authored test was probed RED against the
     # broken code and green after the fix, so it has a negative control the
     # evaluator does not; deleting it because two LLM verdicts disagreed would
-    # silently destroy the only ground truth on the goal. Quarantine instead
-    # (below): demote to advisory and route the contradiction to a human/fixer.
+    # silently destroy the only ground truth on the goal. It is settled apart
+    # instead: a diagnosis reads the test and the program, and says which is wrong.
     by_command = {str(c.get("command", "")): c for c in (goal.acceptance_checks or [])}
 
     def _is_authored(key: str) -> bool:
         return by_command.get(key, {}).get("source") == "authored"
 
     disarmed: set[str] = set()
-    quarantined: set[str] = set()
-    advisory: set[str] = set()  # authored + already quarantined = no veto left
-    harness: set[str] = set()  # red on its own setup — not a contradiction at all
-    # What each failing check printed this round, for the warning's reader.
-    printed: dict[str, str] = {}
+    advisory: set[str] = set()  # authored, and no veto left
+    apart = ""  # what the goal's own test printed, when it is settled apart
     for row in failed:
         k = _key(row)
-        printed[k] = f"{row.get('stdout', '') or ''}\n{row.get('stderr', '') or ''}"
+        printed = f"{row.get('stdout', '') or ''}\n{row.get('stderr', '') or ''}"
         # A CONTRADICTION IS AN ASSERTION THAT DISAGREES WITH THE EVALUATOR.
         # A test that never reached its assertion contradicts nothing — it is
         # red on its own harness, and counting that as evidence against the
@@ -2632,122 +2600,35 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         # setup; the behaviour they asserted was present and passing the whole
         # time (verified after the run — the save DID contain every key they
         # checked). The conflict counter must not advance on those rounds, or
-        # a harness bug wears down a test that was right.
-        if _is_authored(k) and _harness_red(
-            f"{row.get('stdout', '')}\n{row.get('stderr', '')}"
-        ):
-            harness.add(k)
+        # a harness bug wears down a test that was right. Its repair is a goal
+        # of its own at once: that goal comes after this one, which could not
+        # complete while the test held its veto.
+        if _is_authored(k) and _harness_red(printed):
+            advisory.add(k)
+            apart = printed
             continue
         goal.acceptance_conflicts[k] = goal.acceptance_conflicts.get(k, 0) + 1
         if _is_authored(k):
-            if by_command.get(k, {}).get("required", True) is False:
-                # Already quarantined on an earlier round. It is advisory now:
-                # no second warning, and it must not re-acquire the veto.
+            if by_command[k].get("required", True) is False:
+                # Settled apart on an earlier round: not filed a second time,
+                # and it must not re-acquire the veto.
                 advisory.add(k)
-            elif goal.acceptance_conflicts[k] >= _AUTHORED_QUARANTINE_K:
-                quarantined.add(k)
+            elif goal.acceptance_conflicts[k] >= _AUTHORED_CONFLICTS_K:
+                advisory.add(k)
+                apart = printed
             continue
         if goal.acceptance_conflicts[k] >= _ACCEPTANCE_DISARM_K:
             disarmed.add(k)
 
-    if harness or quarantined:
-        # Read the test BEFORE it is moved: the diagnosis this warning opens
-        # cannot trace into .agent/, and without the source it guessed (§1.4).
-        from agent.actions.authored_test_actions import authored_test_exhibit
+    if apart:
+        from agent.actions.stale_tests import settle_apart
 
-        exhibits = {
-            k: await authored_test_exhibit(effects, goal, printed.get(k, ""))
-            for k in (harness | quarantined)
-        }
-
-    if harness:
-        from agent.persistence.models import WarningRecord
-
-        for k in harness:
-            mission.pending_warnings.append(
-                WarningRecord(
-                    kind="authored_test_harness_broken",
-                    subject=str(
-                        (getattr(goal, "authored_test", None) or {}).get("path") or k
-                    )[:120],
-                    evidence=(
-                        f"The authored regression test for "
-                        f"'{goal.description[:70]}' is red on its own SETUP — "
-                        f"it never reaches the assertion, so it neither "
-                        f"confirms nor contradicts the behaviour. Most often "
-                        f"the test changes the working directory and the "
-                        f"program then cannot find its own data files. "
-                        f"Command: {k[:200]}."
-                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
-                    ),
-                    prescribed_fix=(
-                        "Repair the TEST, not the code: the behaviour it "
-                        "asserts has not been measured yet. It keeps its veto "
-                        "and its conflict count is unchanged — a harness bug "
-                        "is not evidence against the assertion."
-                    ),
-                    source_flow="reconcile_acceptance",
-                )
-            )
-            logger.warning(
-                "reconcile: authored test on '%s' is red on its HARNESS, not "
-                "its assertion — conflict NOT counted",
-                goal.description[:50],
-            )
-
-    if quarantined:
-        from agent.persistence.models import WarningRecord
-
-        for k in quarantined:
-            check = by_command.get(k, {})
-            check["required"] = False
-            mission.pending_warnings.append(
-                WarningRecord(
-                    kind="authored_test_contradicted",
-                    # The acceptance-check dict has no `path` — only the
-                    # authored_test record does, so this read always fell back
-                    # to the raw pytest command and every quarantine warning
-                    # was subject-lined with 90 characters of invocation where
-                    # a filename belongs.
-                    subject=str(
-                        (getattr(goal, "authored_test", None) or {}).get("path") or k
-                    )[:120],
-                    evidence=(
-                        f"The authored regression test for "
-                        f"'{goal.description[:70]}' has now failed while the "
-                        f"behavioural evaluator returned goal_met=true "
-                        f"{_AUTHORED_QUARANTINE_K} times. Command: {k[:200]}. "
-                        f"Either the test asserts something the code no longer "
-                        f"owes, or the behaviour is passing for the wrong "
-                        f"reason and the evaluator is being fooled."
-                        + (f"\n\n{exhibits[k]}" if exhibits.get(k) else "")
-                    ),
-                    prescribed_fix=(
-                        "Read the test and decide which side is wrong: correct "
-                        "the code, or correct the test. It has been demoted to "
-                        "advisory (it no longer vetoes completion) and moved to "
-                        ".agent/quarantine/ so it stays readable without "
-                        "shipping in the artifact."
-                    ),
-                    source_flow="reconcile_acceptance",
-                )
-            )
-            # RELOCATE, don't just demote. A quarantined test left in tests/
-            # is harness residue wearing project clothes: it keeps `pytest
-            # tests/` red in the deliverable, and downstream scanners treat
-            # its imports as project imports — the 2026-08-22 deepseek run's
-            # quality gate saw `import pytest` in an abandoned test and
-            # "fixed" it by adding pytest to the game's RUNTIME dependencies.
-            # .agent/ is already excluded from staging, scans, and judging,
-            # and the pending warning above names the new location.
-            _qpath = str((getattr(goal, "authored_test", None) or {}).get("path") or "")
-            await _quarantine_authored_file(effects, _qpath, "reconcile")
-            logger.warning(
-                "reconcile: QUARANTINED authored test on '%s' after %d "
-                "behaviour contradictions",
-                goal.description[:50],
-                _AUTHORED_QUARANTINE_K,
-            )
+        await settle_apart(effects, mission, goal, apart)
+        logger.warning(
+            "reconcile: the authored test of '%s' is red while its behaviour "
+            "passes — a goal of its own",
+            goal.description[:50],
+        )
 
     if disarmed:
         goal.acceptance_checks = [
@@ -2786,10 +2667,10 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         # assumption is replaced instead of leaving a guard hole.
         goal.acceptance_grounded = False
 
-    # A quarantined authored test is advisory from here on, so it no longer
-    # holds the veto — otherwise the goal it was written to certify could never
-    # complete again.
-    resolved = disarmed | quarantined | advisory
+    # An authored test that is settled apart is advisory from here on, so it no
+    # longer holds the veto — otherwise the goal it was written to certify could
+    # never complete again.
+    resolved = disarmed | advisory
     now_ok = not [r for r in failed if _key(r) not in resolved]
     if effects:
         await effects.save_mission(mission)
@@ -2811,7 +2692,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
         result={
             "now_ok": now_ok,
             "disarmed": len(disarmed),
-            "quarantined": len(quarantined),
+            "settled_apart": bool(apart),
         },
         observations=(
             f"reconcile: {len(disarmed)} disarmed, {len(failed)} failing, "
@@ -2821,12 +2702,7 @@ async def action_reconcile_acceptance(step_input: StepInput) -> StepOutput:
                 if disarmed and not getattr(goal, "authored_test", None)
                 else ""
             )
-            + (
-                f" — {len(quarantined)} AUTHORED test(s) quarantined "
-                "(demoted to advisory, warning raised)"
-                if quarantined
-                else ""
-            )
+            + (" — its authored test is a goal of its own now" if apart else "")
         ),
         context_updates=updates,
     )
