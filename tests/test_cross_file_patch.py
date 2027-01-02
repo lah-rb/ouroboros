@@ -101,6 +101,45 @@ async def test_partition_unresolved_local_recorded_not_dropped():
     ]
 
 
+_TWO_DROPS = _ENGINE + (
+    "\n\nclass Bag:\n    def handle_drop(self, item):\n        return None\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source, found",
+    [(_ENGINE, ["GameEngine.handle_drop"]), (_TWO_DROPS, [])],
+    ids=["one class has it", "two classes have it"],
+)
+@pytest.mark.asyncio
+async def test_a_method_named_without_its_class_is_found_when_one_class_has_it(
+    source, found
+):
+    """Diagnoses write `engine.py:handle_drop`. 24 of the 35 names the stored edits
+    left unresolved were of this kind, and that part of the fix was not applied."""
+    told = [] if found else ["engine.py:handle_drop"]
+    si = _si(
+        context={"symbol_table": _build_symbol_table("engine.py", source)},
+        params={
+            "target_symbol": "GameEngine.handle_take",
+            "file_path": "engine.py",
+            "related_symbols": ["engine.py:handle_drop"],
+        },
+    )
+    here = (await action_prepare_next_rewrite(si)).context_updates
+    assert [s["name"] for s in here["rewrite_queue"]] == found
+    assert here["unresolved_symbols"] == told
+
+    queue = [{"file": "engine.py", "symbols": ["handle_drop"]}]
+    si = _si(
+        effects=MockEffects(files={"engine.py": source}),
+        context={"cross_file_queue": queue, "unresolved_symbols": []},
+    )
+    there = (await action_load_next_file(si)).context_updates
+    assert [s["name"] for s in [there["current_symbol"]] if s] == found
+    assert there["unresolved_symbols"] == told
+
+
 # ── load_next_file ────────────────────────────────────────────────────
 
 

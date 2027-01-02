@@ -215,39 +215,19 @@ def _name_bound_in_file(file_path: str, file_content: str, target: str) -> bool:
 
 
 def _lookup_symbol(symbol_table: list, qname: str) -> dict | None:
-    """Resolve a (possibly qualified) symbol name against a symbol table.
-
-    Tree-sitter may emit both plain and qualified forms (e.g.
-    "pick_up_item" as a method AND "GameEngine.pick_up_item" — the
-    unqualified name takes "parent: GameEngine"). Handles both forms so
-    diagnose can reference by whichever convention it used.
+    """The symbol a diagnosis means by ``qname``. The table's names are qualified
+    ("GameEngine.pick_up_item"). A method may be named without its class, when one
+    symbol of the file has that name, and a function with a class it is not in.
     """
     if not qname or not symbol_table:
         return None
-    by_name: dict[str, dict] = {}
-    by_qualified: dict[str, dict] = {}
-    for sym in symbol_table:
-        if not isinstance(sym, dict):
-            continue
-        name = sym.get("name", "")
-        parent = sym.get("parent") or ""
-        if name:
-            by_name[name] = sym
-            if parent:
-                by_qualified[f"{parent}.{name}"] = sym
-            else:
-                by_qualified[name] = sym
-    # Prefer exact qualified match, then bare, then the "Class.method"
-    # form where only the bare method name was extracted.
-    hit = by_qualified.get(qname)
-    if hit is not None:
-        return hit
-    hit = by_name.get(qname)
-    if hit is not None:
-        return hit
+    by_name = {sym["name"]: sym for sym in symbol_table}
+    if qname in by_name:
+        return by_name[qname]
     if "." in qname:
         return by_name.get(qname.rsplit(".", 1)[1])
-    return None
+    own = [sym for sym in symbol_table if sym["name"].rsplit(".", 1)[-1] == qname]
+    return own[0] if len(own) == 1 else None
 
 
 #: Names a diagnosis gives as its target symbol when it means the module and
