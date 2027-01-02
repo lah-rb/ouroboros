@@ -1,7 +1,7 @@
 """Which steps of a ``code_core`` mission each stage changes (changed.json).
 
 Made before the first stage and kept: once a stage is in, the code no longer shows what
-it changed. S1a, S1b, S2 and the rulings are in: their steps were written down from the stages' own work (the
+it changed. S1a, S1b, S2 and the rulings (two branches) are in: their steps were written down from the stages' own work (the
 steps whose definition or action they changed), and ``find`` does not find them. The others
 come from the flows and the scan."""
 
@@ -15,6 +15,8 @@ from agent.actions.registry import build_action_registry
 from dev.flow_contract import carriers
 
 FILE = Path(__file__).with_name("changed.json")
+#: The operator's rulings, which are no stage of the plan.
+RULINGS = ("rulings", "rulings2")
 #: What the controller dispatches by a name it computes.
 DISPATCHED = ("file_ops", "diagnose_issue", "project_ops")
 

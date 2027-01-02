@@ -7,7 +7,7 @@ run it again.
 
 **Where things stand (2026-12-31, evening, `4ddeeedd`).** The stack this plan builds on holds r107, the defect repairs of
 `r108-fixes`, the goal admission step, the deletion of the dead fields (`DEAD_FIELDS.md`) and the repaired dry run. S0 is
-done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`), S1c on top of that (branch `s1c-smoke`), S2 on top of that (branch `s2-endings`), all four in `a0fee522`, and S3 on that (branch `s3-mission-table`); the operator's rulings of 2027-01-01 on what these stages left open are built on top (branch `rulings-20260101`, section 5); S3b is next. Section 1 keeps the numbers measured before S0, which the plan was priced
+done. S1a is done on `1cb921e4` (branch `s1a-undeclared`, 2026-12-31) and S1b on top of it (branch `s1b-arrives`), S1c on top of that (branch `s1c-smoke`), S2 on top of that (branch `s2-endings`), all four in `a0fee522`, and S3 on that (branch `s3-mission-table`); the operator's rulings of 2027-01-01 on what these stages left open are built on top (branch `rulings-20260101`, then `rulings2-20260101`, section 5); S3b is next. Section 1 keeps the numbers measured before S0, which the plan was priced
 on; sections 2.10, 5 and 6 say what r107 changed. The same tools since:
 
 | | `759c0e76` | r107, `a46a99f1` | `4ddeeedd` |
@@ -665,6 +665,13 @@ above). They are for one segment after another.
 on both machines, with check 2's directories as the baseline (`--check 7`, 3.3 h). `show` names the changed steps that did
 not run. Of those, 12 are reached only when something breaks, and 2 belong to a build mode these missions do not use.
 
+**An eighth, after it:** the second rulings (section 5) changed nine steps, which three of the five segments reach
+(`--check 8`, with check 7's directories as the baseline): `fresh` plans, every segment books reports, and `gate` or
+`polish` comes to a gate. Which of the two it is depends on the model: in check 7 Qwen 3.8 came to a gate in both and
+harvested one in `gate`, gpt-oss in `polish` alone. Two of the nine steps are reached only when planning fails. A red
+test is not to be expected either: the regression sweep runs the goals' tests just before the gate, which then finds no
+older result.
+
 Beside these, and new: measuring the concept step of S4, about 3 hours on each model at the pace of the earlier tests (a
 guess, since the critic's rounds are new). It is a quality test and blocks only that step.
 
@@ -818,6 +825,19 @@ access declare it. Removes: nothing yet. `mission` stays in `context` until S5, 
   task, a command batch, a paper, a translation, a design, a plan without functional goals (asked three times).
 - A gate that broke parks the mission with the cause; so does one that ends `unconfirmed`, because nobody saw the program.
 - Where a flow does go on without a step that failed, the trace (`step_end.failure`) and the log hold the cause.
+
+**The second rulings of 2027-01-01.** Four of the six items that branch had left for the operator:
+
+- A report is booked before the events that met it, in every controller. An event used to leave it unbooked: the attempt
+  was not counted, and an edit did not mark what was to be tested again.
+- A test file that is red at the gate, twice in a row, is a finding whatever the summary says, and the gate ends
+  `rejected`. Its goal is worked like any quality goal: the diagnosis is shown the test, its source and what it printed,
+  and the edit goes to the file it names, the program's or the test's. The gate's next run of the file judges either one;
+  a test that stays red parks the mission at the limit of reopens.
+- The gate has no property probe. The task flow keeps its own.
+- After three planning rounds in a row without functional goals the mission parks with the cause.
+
+Open: the check commands, and whether the two `verified` marks are to be latches.
 
 Left as they were: an inference error published as an empty text (S4), `absent_means` on keys now proved (S4),
 `translate_drain_batch`'s `status: failed`, and a design that does not parse.

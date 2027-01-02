@@ -138,7 +138,7 @@ def test_a_state_of_another_mission_version_is_refused(stored, tmp_path, monkeyp
 
 
 def test_the_checks_are_those_of_the_plan():
-    assert list(CHECKS) == [1, 2, 3, 4, 5, 6, 7]
+    assert list(CHECKS) == [1, 2, 3, 4, 5, 6, 7, 8]
     for check in CHECKS.values():
         names = [s.name for s in check.segments]
         assert len(names) == len(set(names))
@@ -154,6 +154,13 @@ def test_the_check_of_the_rulings_runs_what_check_2_ran():
     assert CHECKS[7].segments == CHECKS[2].segments
     assert CHECKS[7].stages == ("rulings",)
     assert changed.read()["rulings"]
+
+
+def test_the_check_of_the_second_rulings_takes_its_segments_from_check_7():
+    """So that check 7's directory is its baseline."""
+    assert [s.name for s in CHECKS[8].segments] == ["fresh", "gate", "polish"]
+    assert set(CHECKS[8].segments) < set(CHECKS[7].segments)
+    assert CHECKS[8].stages == ("rulings2",) and changed.read()["rulings2"]
 
 
 def test_every_changed_step_is_a_step():
@@ -557,7 +564,8 @@ def test_the_changed_steps_that_did_not_run_are_named(tmp_path):
 def test_the_rulings_are_not_counted_among_the_stages(tmp_path):
     """The count of check 2's runs was over S1a to S6, and stays comparable."""
     stages = changed.read()
-    of_the_plan = set().union(*(s for n, s in stages.items() if n != "rulings"))
+    beside = ("rulings", "rulings2")
+    of_the_plan = set().union(*(s for n, s in stages.items() if n not in beside))
     assert f"of every stage S1a to S6: 2 of {len(of_the_plan)}" in shown(tmp_path)
 
 

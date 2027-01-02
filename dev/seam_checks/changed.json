@@ -1,6 +1,6 @@
 {
  "what": "The steps each stage changes, in flows a code_core mission can run.",
- "made_on": "S1a: the dry run on a46a99f1, with the steps of undeclared reads and inputs added from the stage itself, on 1cb921e4; S1b: the steps whose definition or action the stage changed, on f722fd48; S2: the same, on a27f7dcd, without the steps that only got a status; rulings (2027-01-01): the same, on d8cd1f38; the others: the flows of 4ddeeedd",
+ "made_on": "S1a: the dry run on a46a99f1, with the steps of undeclared reads and inputs added from the stage itself, on 1cb921e4; S1b: the steps whose definition or action the stage changed, on f722fd48; S2: the same, on a27f7dcd, without the steps that only got a status; rulings (2027-01-01): the same, on d8cd1f38; rulings2 (the same day): the same, on 54e2fec5; the others: the flows of 4ddeeedd",
  "stages": {
   "S1a": [
    "add_symbol.insert_and_write",
@@ -515,6 +515,17 @@
    "rewrite.read_target",
    "run_commands.execute_commands",
    "set_env.persist_env"
+  ],
+  "rulings2": [
+   "design_and_plan.book_failed_plan",
+   "design_and_plan.derive_goals",
+   "design_and_plan.planning_blocked",
+   "mission_control.apply_last_result",
+   "mission_control.harvest_quality_findings",
+   "mission_control.quality_sweep_next",
+   "quality_gate.evaluate_results",
+   "quality_gate.profile_oracle",
+   "quality_gate.run_stale_tests"
   ],
   "S3b": [
    "add_symbol.insert_and_write",

@@ -1,5 +1,5 @@
 """The served checks of PLAN.md section 4 (dev/flow_contract), as lists of segments: its
-six, and the one of the operator's rulings."""
+six, and the two of the operator's rulings."""
 
 from __future__ import annotations
 
@@ -140,5 +140,14 @@ CHECKS = {
         ),
         # Between checks 2 and 3: the same segments, so check 2 is its baseline.
         Check(7, "after the rulings of 2027-01-01", ("rulings",), LADDER, 5),
+        # The segments of the ladder that plan or come to a gate. Which of the two
+        # later ones comes to a gate is the model's.
+        Check(
+            8,
+            "after the second rulings of 2027-01-01",
+            ("rulings2",),
+            tuple(s for s in LADDER if s.name in ("fresh", "gate", "polish")),
+            3,
+        ),
     )
 }

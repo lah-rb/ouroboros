@@ -475,7 +475,8 @@ def hours(segments: Sequence[Segment], at_once: int, stretched: float) -> float:
 def _of_the_plan(stages: dict[str, set[Step]]) -> set[Step]:
     """The steps the stages S1a to S6 change. The rulings are beside them: counted in,
     they would move the count that the checks before them were given."""
-    return set().union(*(found for name, found in stages.items() if name != "rulings"))
+    beside = changed.RULINGS
+    return set().union(*(found for n, found in stages.items() if n not in beside))
 
 
 def _reach(steps: set[Step], stages: dict[str, set[Step]]) -> str:
