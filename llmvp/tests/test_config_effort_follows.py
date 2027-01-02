@@ -178,8 +178,6 @@ RESTS_AT = {
     "inkling-2-mini-26b-a3": 75,
     "inkling-2-mini-26b-a3-batched": 75,
     "muse-glimmer-30b-swarm": 75,
-    "qwen3.5-122b-a10": 100,
-    "qwen3.6-35b-a3": 100,
 }
 
 
@@ -235,12 +233,24 @@ def test_a_config_changed_here_shares_its_head_cache_with_no_other_head(name):
     assert set(others.values()) == {head(mine)}, others
 
 
-@pytest.mark.parametrize("name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3"])
-def test_the_older_qwens_have_one_head_at_every_effort(name):
+def test_the_older_qwens_have_one_head_at_every_effort():
     """Nothing to pad and nothing to swap: the template has no depth line, and the turn's own prompt opens or closes the
-    thought. 0 to 49 none, 50 to 100 thinking."""
-    m = LIVE[name].model
+    thought. 0 to 49 none, 50 to 100 thinking. The two configs that followed the request so are archived (below); the
+    family's live ones serve one level each, so the bench's thinking arm is asked as if it followed.
+    """
+    m = LIVE["qwen3.5-9b-3060-think"].model.model_copy(update={"thinking": "per_request"})  # fmt: skip
     schema = load_schema(m.family)
     got = {e: resolve_effort(schema, e, model_cfg=m) for e in (0, 10, 49, 50, 75, 100)}
     assert {r.line for r in got.values()} == {""}
     assert [r.think for r in got.values()] == [False, False, False, True, True, True]
+
+
+@pytest.mark.parametrize("name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3"])
+def test_a_config_whose_weights_are_gone_is_archived(name):
+    """The operator, 2027-01-01, of the configs whose weights are on no machine: "They can be archived." Each answers to
+    no name any more and says in its first lines when, why, and what would bring it back.
+    """
+    assert name not in LIVE and C.resolve_config_path(name) is None
+    head = (C.CONFIGS_DIR / "archive" / f"{name}.yaml").read_text()[:1200]
+    assert head.startswith("# ── ARCHIVED 2027-01-01 ──")
+    assert "weights" in head and "TO BRING IT BACK" in head
