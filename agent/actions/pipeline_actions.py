@@ -671,8 +671,9 @@ async def action_run_validation_checks_from_env(
     Runs formatter first (if configured), then syntax (required), import,
     and lint checks deterministically, for EVERY file the operation
     changed (params.files, falling back to the single dispatch target).
-    Cross-file batches are Python-only today, so one env command set
-    (selected by the target's extension) covers all files.
+    Each file gets the commands of its own kind: context.validation_commands
+    are the target's; a data file is parsed; one of a kind without commands
+    gets none.
     No LLM involvement — commands come from .agent/env.json.
     """
     effects = step_input.effects
@@ -695,13 +696,21 @@ async def action_run_validation_checks_from_env(
     has_issues = False
 
     working_dir = getattr(effects, "working_directory", None)
+    env_config = await _load_env_config(effects)
     for file_path in files:
+        ext = languages.ext_of(file_path)
+        if languages.is_data(ext):
+            check, _ = await _data_file_check(effects, file_path)
+            results.append(check)
+            syntax_failed = syntax_failed or not check["passed"]
+            continue
+        own = commands if ext == languages.ext_of(target) else env_config.get(ext) or {}
         module_name = _module_name_for(file_path, working_dir)
 
         # ── Run formatter before validation (non-fatal) ──────────
         # If a formatter command is configured, run it to normalize
         # indentation, whitespace, and style before checks.
-        fmt_cmd = _substitute_command(commands.get("formatter"), file_path, module_name)
+        fmt_cmd = _substitute_command(own.get("formatter"), file_path, module_name)
         if fmt_cmd:
             try:
                 await effects.run_command(fmt_cmd, timeout=30)
@@ -710,7 +719,7 @@ async def action_run_validation_checks_from_env(
                 logger.warning("Formatter failed (non-fatal): %s — %s", fmt_cmd, e)
 
         for tier in FILE_CHECK_KINDS:
-            cmd = _substitute_command(commands.get(tier), file_path, module_name)
+            cmd = _substitute_command(own.get(tier), file_path, module_name)
             if not cmd:
                 continue
             if tier == "lint":
@@ -917,6 +926,26 @@ def _parse_data_file(ext: str, content: str) -> tuple[bool, str]:
     return not err, err
 
 
+async def _data_file_check(effects, target: str) -> tuple[dict, str]:
+    """The ``syntax`` row of a data file, and what there is to say of it."""
+    try:
+        fc = await effects.read_file(target)
+        content = getattr(fc, "content", "") if getattr(fc, "exists", False) else ""
+        detail = "empty file"
+    except Exception as e:  # noqa: BLE001
+        content, detail = "", f"could not read file: {e}"
+    # Empty/unreadable: empty parses as valid for all three formats —
+    # nothing structural to flag.
+    ok = True
+    if content:
+        ok, detail = _parse_data_file(languages.ext_of(target), content)
+    check = check_result(
+        f"syntax: {target}", "", ok, stderr="" if ok else detail, tier="syntax"
+    )
+    check["file"] = target
+    return check, detail
+
+
 async def action_check_data_file(step_input: StepInput) -> StepOutput:
     """Parse-validity check for a structured data file (.yaml/.yml/.json/.toml).
 
@@ -933,24 +962,12 @@ async def action_check_data_file(step_input: StepInput) -> StepOutput:
     ext = languages.ext_of(target)
 
     if not effects or not target:
-        ok, detail = True, "no target/effects — skipped"
+        detail = "no target/effects — skipped"
+        check = check_result(f"syntax: {target}", "", True, tier="syntax")
+        check["file"] = target
     else:
-        try:
-            fc = await effects.read_file(target)
-            content = getattr(fc, "content", "") if getattr(fc, "exists", False) else ""
-        except Exception as e:  # noqa: BLE001
-            content, detail = "", f"could not read file: {e}"
-        if not content:
-            # Empty/unreadable: empty parses as valid for all three formats —
-            # nothing structural to flag.
-            ok, detail = True, locals().get("detail", "") or "empty file"
-        else:
-            ok, detail = _parse_data_file(ext, content)
-
-    check = check_result(
-        f"syntax: {target}", "", ok, stderr="" if ok else detail, tier="syntax"
-    )
-    check["file"] = target
+        check, detail = await _data_file_check(effects, target)
+    ok = check["passed"]
     status = "PASS" if ok else "FAIL"
     validation_output = check_line(check)
     return StepOutput(
