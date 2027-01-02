@@ -496,6 +496,7 @@ file_ops: #FlowDefinition & {
 			publishes: ["files_changed", "edit_summary"]
 			may_publish: {
 				bail_reason: "the symbols were rewritten"
+				not_applied: "no symbol was rewritten"
 				needed_imports: "no symbol was rewritten"
 			}
 		}
@@ -906,7 +907,8 @@ file_ops: #FlowDefinition & {
 		compile_report_success: #StepDefinition & {
 			action:      "compile_directive_report"
 			description: "Summarize successful file operation for goal report"
-			context: optional: ["files_changed", "edit_summary", "validation_results", "headline"]
+			// not_applied: what the patch left out; the goal's next edit is for it.
+			context: optional: ["files_changed", "edit_summary", "not_applied", "validation_results", "headline"]
 			params: {
 				flow_name: "file_ops"
 				status:    "success"

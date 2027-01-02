@@ -10,7 +10,6 @@ from __future__ import annotations
 import ast as stdlib_ast
 import json
 import logging
-import re
 from typing import Any
 
 from agent import languages
@@ -1283,11 +1282,14 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
     # and finalize still returned success.
     dropped = list(step_input.context.get("dropped_rewrites", []) or [])
 
+    def _drop(why: str, symbol: str = name, gone: bool = False) -> None:
+        dropped.append({"file": file_path, "symbol": symbol, "why": why, "gone": gone})
+
     try:
         response = await _do_inference(prompt)
     except Exception as e:
         logger.error("Rewrite turn failed for %s: %s", name, e)
-        dropped.append(f"{name} (inference error: {str(e)[:80]})")
+        _drop(f"inference error: {str(e)[:80]}")
         return StepOutput(
             result={"rewrite_success": False, "has_next": len(queue) > 0},
             observations=f"Rewrite failed for {name}: {e}",
@@ -1316,7 +1318,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
         cause = why_no_code(response)
         logger.warning("No rewrite for %s: %s", name, cause)
         has_next = len(queue) > 0
-        dropped.append(f"{name} ({cause})")
+        _drop(cause)
         return StepOutput(
             result={"rewrite_success": False, "has_next": has_next},
             observations=f"No rewrite for {name}: {cause}",
@@ -1367,7 +1369,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                 name,
             )
             has_next = len(queue) > 0
-            dropped.append(f"{name} (refused: the reply was not a {kind_label})")
+            _drop(f"refused: the reply was not a {kind_label}")
             return StepOutput(
                 result={"rewrite_success": False, "has_next": has_next},
                 observations=f"Kind mismatch for {name}: expected {kind}, replacement is wrong type",
@@ -1446,9 +1448,9 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                         retry_kind_ok,
                     )
                     has_next = len(queue) > 0
-                    dropped.append(
-                        f"{name} (refused: the reply held {def_count} "
-                        f"definitions, the retry {retry_count})"
+                    _drop(
+                        f"refused: the reply held {def_count} "
+                        f"definitions, the retry {retry_count}"
                     )
                     return StepOutput(
                         result={"rewrite_success": False, "has_next": has_next},
@@ -1468,9 +1470,7 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             except Exception as e:
                 logger.warning("Re-prompt for scope correction failed: %s", e)
                 has_next = len(queue) > 0
-                dropped.append(
-                    f"{name} (refused: the scope retry failed: {str(e)[:80]})"
-                )
+                _drop(f"refused: the scope retry failed: {str(e)[:80]}")
                 return StepOutput(
                     result={"rewrite_success": False, "has_next": has_next},
                     observations=(
@@ -1626,9 +1626,9 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
                     e,
                 )
                 has_next = len(queue) > 0
-                dropped.append(
-                    f"{name} (refused: the spliced file does not parse: "
-                    f"{e.msg} at line {e.lineno})"
+                _drop(
+                    f"refused: the spliced file does not parse: "
+                    f"{e.msg} at line {e.lineno}"
                 )
                 return StepOutput(
                     result={"rewrite_success": False, "has_next": has_next},
@@ -1649,14 +1649,13 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
 
     # The splice moved everything below it: find the queued symbols again.
     # One that is no longer in the file is recorded as dropped (finalize
-    # reports it and raises the warning), never spliced at its old lines.
+    # reports it), never spliced at its old lines.
     lost: list[str] = []
     if queue:
         queue, lost = _recalculate_queue_offsets(updated_content, file_path, queue)
-        dropped.extend(
-            f"{lost_name} (no longer in the file after {name} was rewritten)"
-            for lost_name in lost
-        )
+        for lost_name in lost:
+            why = f"no longer in the file after {name} was rewritten"
+            _drop(why, lost_name, gone=True)
 
     # Pop next symbol
     has_next = len(queue) > 0
@@ -2001,44 +2000,6 @@ def _recalculate_queue_offsets(
 # ── finalize_edit_session ─────────────────────────────────────────────
 
 
-def _spec_names_symbol(spec: str, ref: str) -> bool:
-    """Does the change_spec actually ask for THIS symbol to change?
-
-    `ref` arrives as "path.py:Class.method" or "path.py:function". Only the
-    symbol's own name is matched — never the file, never the class alone,
-    because a spec that says "in Game.handle_attack, ..." names the class of
-    a dozen bystanders and would re-admit every false warning this exists to
-    stop.
-
-    Conservative on purpose: an EMPTY spec is treated as naming everything
-    (caller-side guard), so a missing spec never silences a real loss. The
-    cost of a false negative here is a lost warning about a genuinely dropped
-    fix; the cost of a false positive is the 75% noise rate measured across
-    two artifacts. Erring toward warning is the right asymmetry — this only
-    filters when the spec is present AND clearly does not mention the symbol.
-    """
-    spec = (spec or "").strip()
-    if not spec or not ref:
-        return True
-
-    # CODE TARGETS ONLY. A data-file ref is a SECTION ("world.json:monsters"),
-    # and a spec routinely names the entity inside it rather than the section
-    # — "In world.json, set guardian health <= 10" never says "monsters",
-    # yet that is a real unapplied change. Every bystander measured was a
-    # Python method; nothing was measured about data sections, so they keep
-    # the old always-warn behaviour rather than inheriting a filter tuned on
-    # a different addressing scheme. Caught by an existing test.
-    head = str(ref).rsplit(":", 1)[0]
-    if languages.is_data_path(head):
-        return True
-
-    tail = str(ref).rsplit(":", 1)[-1].strip()
-    name = tail.rsplit(".", 1)[-1].strip()
-    if not name:
-        return True
-    return re.search(rf"\b{re.escape(name)}\b", spec) is not None
-
-
 async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     """Close the edit session and assemble the batch's edit_summary.
 
@@ -2047,6 +2008,13 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     and summarizes what the batch changed, including any related
     symbols that never resolved (no silent drops: unresolved entries
     ride edit_summary into the DirectiveReport).
+
+    Publishes ``not_applied``: each symbol ("path.py:Class.method") that is in
+    its file and got no usable body. The goal's next edit is for those
+    (mission_actions._rest_of_the_fix). Not one that an earlier rewrite took out
+    of the file, which would be put back, nor a name that resolved to nothing:
+    most are attributes and imports, and an edit for one writes a function of
+    that name beside it.
     """
     effects = step_input.effects
     session_id = step_input.context.get("edit_session_id", "")
@@ -2088,7 +2056,8 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
     if unresolved:
         edit_summary += f"; unresolved: {', '.join(unresolved)}"
     if dropped:
-        edit_summary += f"; DROPPED (not rewritten): {', '.join(dropped)}"
+        told = ", ".join(f"{d['symbol']} ({d['why']})" for d in dropped)
+        edit_summary += f"; DROPPED (not rewritten): {told}"
 
     logger.info(
         "finalize_edit_session: files_changed=%s | session_id=%s | unresolved=%s"
@@ -2099,118 +2068,6 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
         dropped,
     )
 
-    # PARTIAL SUCCESS IS AN EVIDENCED FINDING, NOT A FOOTNOTE (operator,
-    # 2026-08-06 — warning-queue producer #2). A batch that edited some
-    # files while part of the prescription went unresolved used to record
-    # that fact in an INFO line and a summary clause, then return SUCCESS —
-    # observed live when `world.json:monsters` (lower the Stone Guard's
-    # health) evaporated while three .py files were rewritten. Raise each
-    # leftover ref on the evidenced-warning queue: the director diverts to
-    # diagnose_issue with the evidence quoted, the queue de-duplicates while
-    # pending, re-arms on recurrence, and abandons at the cap.
-    #
-    # ONLY on an otherwise-successful batch: a failed patch already
-    # re-enters the goal's own diagnose loop, and a warning on top would
-    # double-drive the same defect.
-    #
-    # DROPPED rewrites ride the SAME channel (2026-08-09). A symbol that
-    # resolved, got queued, and then produced no body is lost exactly as
-    # completely as one that never resolved — and it is harder to notice,
-    # because nothing in the summary changes. It happened live: a session
-    # the server reaped mid-generation turned a 5-symbol batch into a
-    # 1-symbol batch, and finalize returned success. The TTL bug behind
-    # that is fixed in llmvp; this is the part that makes the NEXT such
-    # loss visible instead of silent.
-    if (unresolved or dropped) and files_changed and effects and not stopped:
-        spec = str(step_input.context.get("change_spec") or "").strip()
-        try:
-            mission = await effects.load_mission()
-        except Exception:  # noqa: BLE001 - the warning is best-effort
-            mission = None
-        if mission is not None:
-            raised = 0
-            for ref in unresolved:
-                # A SYMBOL THE SPEC NEVER ASKED TO CHANGE IS NOT A LOST FIX.
-                # Diagnoses routinely list a related symbol they only intend to
-                # CALL — `_recalc_player_stats` and `Game.handle_restart` were
-                # both named while the whole change sat inside handle_attack.
-                # The walk resolves nothing to do, and the warning then claims
-                # "that part of the diagnosed fix was NEVER APPLIED", which is
-                # simply false.
-                #
-                # Measured across two artifacts: 6 of 8 of these were
-                # bystanders. A channel that is 75% false trains its reader to
-                # ignore it — and this one is read by the warning sweep, which
-                # spent real cycles re-dispatching fixes for symbols nothing
-                # wanted changed.
-                if spec and not _spec_names_symbol(spec, str(ref)):
-                    logger.info(
-                        "finalize_edit_session: %s went unresolved but the "
-                        "change_spec never names it — a bystander, not a lost "
-                        "fix; no warning raised",
-                        ref,
-                    )
-                    continue
-                raised += bool(
-                    mission.raise_warning(
-                        kind="unresolved_edit_target",
-                        subject=str(ref),
-                        evidence=(
-                            f"A patch batch changed {', '.join(files_changed)} "
-                            f"but could not resolve `{ref}` — that part of the "
-                            f"diagnosed fix was NEVER APPLIED, while the step "
-                            f"reported success."
-                            + (
-                                f" The diagnosis's change_spec: {spec[:400]}"
-                                if spec
-                                else ""
-                            )
-                        ),
-                        prescribed_fix=(
-                            f"Apply the remaining change to `{ref}` (the rest "
-                            f"of the batch already landed)."
-                        ),
-                        source_flow="patch",
-                    )
-                )
-            for ref in dropped:
-                raised += bool(
-                    mission.raise_warning(
-                        kind="dropped_edit_target",
-                        subject=str(ref).split(" (")[0],
-                        evidence=(
-                            f"A patch batch changed {', '.join(files_changed)} "
-                            f"but `{ref}` was NOT rewritten, so that symbol "
-                            f"was left exactly as it was while the step "
-                            f"reported success. The symbol resolved fine when "
-                            f"the batch was prepared; the reason is in the "
-                            f"parentheses."
-                            + (
-                                f" The diagnosis's change_spec: {spec[:400]}"
-                                if spec
-                                else ""
-                            )
-                        ),
-                        prescribed_fix=(
-                            f"Re-apply the change to `{str(ref).split(' (')[0]}` "
-                            f"(the rest of the batch already landed)."
-                        ),
-                        source_flow="patch",
-                    )
-                )
-            if raised:
-                try:
-                    await effects.save_mission(mission)
-                except Exception:  # noqa: BLE001
-                    logger.debug("finalize: could not persist warnings", exc_info=True)
-                logger.warning(
-                    "finalize_edit_session: %d incomplete edit target(s) queued "
-                    "as evidenced warnings | unresolved=%s | dropped=%s",
-                    raised,
-                    ", ".join(str(u) for u in unresolved) or "-",
-                    ", ".join(str(d) for d in dropped) or "-",
-                )
-
     # End the inference session
     if effects and session_id:
         try:
@@ -2218,7 +2075,11 @@ async def action_finalize_edit_session(step_input: StepInput) -> StepOutput:
         except Exception as e:
             logger.warning("Failed to end session %s: %s", session_id, e)
 
-    told = {"files_changed": files_changed, "edit_summary": edit_summary}
+    told = {
+        "files_changed": files_changed,
+        "edit_summary": edit_summary,
+        "not_applied": [f"{d['file']}:{d['symbol']}" for d in dropped if not d["gone"]],
+    }
     if stopped:
         return StepOutput.failed(stopped.kind, stopped.message, context_updates=told)
     if not files_changed:

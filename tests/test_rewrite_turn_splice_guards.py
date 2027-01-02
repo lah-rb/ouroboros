@@ -341,7 +341,7 @@ _BATCH_REFUSALS = {
 async def test_a_batch_that_lands_only_part_records_the_refused_symbol(gate):
     """`Room.describe` is refused by one gate, `helper` queued behind it
     lands: the file holds only the helper's change, and the refused symbol is
-    in ``dropped_rewrites`` (finalize turns those into an evidenced warning)."""
+    in ``dropped_rewrites`` (the goal's next edit is for those)."""
     context, results, _turns = await _rewrite(
         _SOURCE,
         "Room.describe",
@@ -352,8 +352,8 @@ async def test_a_batch_that_lands_only_part_records_the_refused_symbol(gate):
         "    return x + 1\n", "    return x + 2\n"
     )
     assert [r["rewrite_success"] for r in results] == [False, True]
-    dropped = context.get("dropped_rewrites") or []
-    assert len(dropped) == 1 and dropped[0].startswith("Room.describe ("), dropped
+    (dropped,) = context["dropped_rewrites"]
+    assert (dropped["symbol"], dropped["gone"]) == ("Room.describe", False)
 
 
 # ── an import the reply puts above a METHOD ──────────────────────────

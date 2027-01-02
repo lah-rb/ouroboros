@@ -174,8 +174,9 @@ async def test_a_symbol_queued_behind_a_rewrite_that_grew_is_rewritten_in_place(
 async def test_a_queued_symbol_the_earlier_rewrite_removed_is_dropped_and_reported():
     """The class is rewritten without its `reset` method while `Parser.reset`
     waits in the queue: there is nowhere left to splice it. It is recorded as
-    a dropped rewrite (finalize reports those and raises the warning), no
-    model turn is spent on it, and the file is exactly the class rewrite."""
+    a dropped rewrite that is gone (finalize reports it, and no later edit is
+    sent for it), no model turn is spent on it, and the file is exactly the
+    class rewrite."""
     new_class = (
         "class Parser:\n"
         "    def parse(self, text):\n"
@@ -194,8 +195,8 @@ async def test_a_queued_symbol_the_earlier_rewrite_removed_is_dropped_and_report
     assert context["file_content_updated"] == new_class + "\n\nLIMIT = 4\n"
     assert turns == 2
     assert [r["rewrite_success"] for r in results] == [True, True]
-    dropped = context["dropped_rewrites"]
-    assert len(dropped) == 1 and dropped[0].startswith("Parser.reset (")
+    (dropped,) = context["dropped_rewrites"]
+    assert (dropped["symbol"], dropped["gone"]) == ("Parser.reset", True)
 
 
 @pytest.mark.asyncio

@@ -406,14 +406,6 @@ mission_units: {
 			"goals[].status": ["set"]
 		}
 	}
-	finalize_edit_session: {
-		reads: ["pending_warnings[].{attempts,evidence,kind,status,subject}"]
-		writes: {
-			"pending_warnings": ["append"]
-			"pending_warnings[].evidence": ["set"]
-			"pending_warnings[].status": ["set"]
-		}
-	}
 	finalize_mission: {
 		reads: [
 			"architecture.data_shapes[].file",
@@ -517,7 +509,7 @@ mission_units: {
 			"config.{functional_survey,held_out_tests,task_profile}",
 			"goals[].added_criteria[].{at,by,round,text}",
 			"goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
-			"goals[].reports[].{acceptance_vetoed,change_spec,conclusion_rejected,crashed,diagnosis_kind,edit_refused,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol,terminal_failure,terminal_output,verdict_lost}",
+			"goals[].reports[].{acceptance_vetoed,change_spec,conclusion_rejected,crashed,diagnosis_kind,edit_refused,files_affected,flow,headline,module_operation,module_statement,not_applied,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol,terminal_failure,terminal_output,verdict_lost}",
 			"goals[].{acceptance_checks,associated_files,authored_test,capability_absent,description,diagnosis_traced,diagnosis_unresolved,docs_remedy,id,interaction_mode,last_completed_at,origin,pass_criteria,regression_autocompleted,regression_check_failed,regression_reopened,repair_tests,repro_commands,retest_streak,retired_reports,status,type,verification_evidence}",
 			"observed_transient_files",
 			"reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}",
@@ -899,7 +891,7 @@ mission_units: {
 	quality_sweep_next: {
 		reads: [
 			"goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
-			"goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
+			"goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,not_applied,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
 			"goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
 			"reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}",
 		]

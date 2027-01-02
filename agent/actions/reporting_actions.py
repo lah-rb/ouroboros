@@ -413,6 +413,7 @@ async def action_compile_directive_report(step_input: StepInput) -> StepOutput:
         summary=summary,
         headline=headline,
         files_affected=files_list,
+        not_applied=held("not_applied", []),
         checks_failed=checks_failed,
         check_findings=check_findings,
         terminal_output=(str(terminal_output) if terminal_output else gate_error),

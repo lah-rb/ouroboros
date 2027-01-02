@@ -362,6 +362,10 @@ class DirectiveReport(BaseModel):
         ""  # one-line ~10-15 word summary for before/after diffing across retry cycles
     )
     files_affected: list[str] = Field(default_factory=list)
+    # The symbols ("path.py:Class.method") of the fix that this edit left as they
+    # were: the model's replies for them were empty or refused. The goal's next
+    # edit is for them (mission_actions._rest_of_the_fix).
+    not_applied: list[str] = Field(default_factory=list)
     checks_failed: list[str] = Field(default_factory=list)
     # The failed checks typed, one entry per finding: what the gate decides on
     # (agent/check_policy.py). checks_failed keeps their display names.

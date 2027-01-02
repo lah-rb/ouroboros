@@ -4005,6 +4005,27 @@ async def _authored_test_at_landing(
     return None
 
 
+def _rest_of_the_fix(goal: Any) -> Any | None:
+    """The goal's last diagnosis, asking only for what the edit after it left out
+    (DirectiveReport.not_applied); None when nothing was. The edit that left it out
+    changed something, so what is left grows smaller with each one."""
+    left = list(_rget(goal.reports[-1], "not_applied", []))
+    diagnosis = next(
+        (r for r in reversed(goal.reports) if flow_role(r.flow) == "diagnose"), None
+    )
+    if not left or diagnosis is None:
+        return None
+    file, _, symbol = left[0].partition(":")
+    asks: dict[str, Any] = {
+        "target_file": file,
+        "target_symbol": symbol,
+        "related_symbols": left[1:],
+    }
+    if diagnosis.diagnosis_kind == "module_fix":  # its line is in the file already
+        asks |= {"diagnosis_kind": "", "module_statement": ""}
+    return diagnosis.model_copy(update=asks)
+
+
 def _edit_landed(report: Any) -> bool:
     """An edit round's report says the edit is in the workspace and stood:
     it succeeded AND names a file it changed. A success that changed nothing
@@ -4082,6 +4103,22 @@ async def _sweep_after_file_ops(
     # A fix attempt is landing: whatever retest streak was building, the
     # loop is no longer "honest retests with no code change".
     goal.retest_streak = 0
+    if _edit_landed(last_report) and (rest := _rest_of_the_fix(goal)):
+        # Half a fix is no attempt yet, and nothing is judged by it.
+        logger.info(
+            "Functional sweep: the edit for '%s' left out %s — sending it out",
+            goal.description[:50],
+            ", ".join(last_report.not_applied),
+        )
+        return await _sweep_after_diagnose(
+            goal,
+            mission,
+            effects,
+            rest,
+            goal_mode,
+            run_command,
+            interactive_prompt,
+        )
     # Record every file_ops completion as an attempt, regardless
     # of status.  A "successful" fix that doesn't resolve the
     # test failure is just as important a signal as a bail —
@@ -7334,6 +7371,17 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
         if not _edit_landed(last):
             goal.failed_attempts.append(_edit_attempt(goal, last))
             return await _quality_round_failed(goal, mission, effects)
+        if rest := _rest_of_the_fix(goal):
+            left = ", ".join(last.not_applied)
+            return StepOutput(
+                result={"needs_fix": True},
+                observations=f"Quality sweep: the edit left out {left} — sending it out",
+                context_updates={
+                    "dispatch_config": _fileops_dispatch_from_quality_diagnosis(
+                        rest, goal_id=goal.id, goal_description=goal.description
+                    )
+                },
+            )
         _close_quality_goal(goal)
         if effects:
             await effects.save_mission(mission)

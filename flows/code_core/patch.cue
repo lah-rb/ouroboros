@@ -42,12 +42,13 @@ patch: #FlowDefinition & {
 	returns: {
 		files_changed: {type: "list", from: "context.files_changed"}
 		edit_summary: {type: "string", from: "context.edit_summary"}
+		not_applied: {type: "list", from: "context.not_applied"}
 		needed_imports: {type: "list", from: "context.needed_imports"}
 		bail_reason: {type: "string", from: "context.bail_reason"}
 	}
 	ends: {
 		success: {
-			returns: ["files_changed", "edit_summary"]
+			returns: ["files_changed", "edit_summary", "not_applied"]
 			may_return: {
 				needed_imports: "no symbol edit named an import"
 			}
@@ -282,8 +283,7 @@ patch: #FlowDefinition & {
 			// dropped_rewrites: symbols that RESOLVED but produced no usable
 			// body (empty response, inference error). Distinct from
 			// unresolved_symbols — those never existed in the AST; these were
-			// found, queued, and then silently lost. LOAD-BEARING: undeclared,
-			// _build_step_input filters it out and finalize can't warn on it.
+			// found, queued, and then lost: finalize tells the goal of them.
 			// needed_imports: import lines replies put above their symbols,
 			// per file, taken off them; file_ops hands them to the
 			// module-frame editor once the batch is written.
@@ -397,7 +397,7 @@ patch: #FlowDefinition & {
 			action:      "finalize_edit_session"
 			description: "Close session; assemble batch edit_summary (writes happened per file)"
 			context: {
-				required: ["edit_session_id", "files_changed", "edit_summary_parts", "unresolved_symbols", "change_spec"]
+				required: ["edit_session_id", "files_changed", "edit_summary_parts", "unresolved_symbols"]
 				// data_files_changed / data_edit are LOAD-BEARING
 				// declarations, not documentation: _build_step_input filters
 				// context to what a step declares, so without them a data
@@ -406,9 +406,6 @@ patch: #FlowDefinition & {
 				optional: [
 					"data_files_changed", "data_edit",
 					"data_hop_files", "data_hop_edits",
-					// change_spec: quoted into the unresolved-edit-target
-					// warning's evidence so the diverted diagnosis sees WHAT
-					// was prescribed, not just which ref was dropped.
 					// dropped_rewrites: resolved symbols whose rewrite produced
 					// nothing. Same silent-wire class as the two above.
 					"dropped_rewrites",
@@ -424,7 +421,7 @@ patch: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "done"}]
 			}
-			publishes: ["files_changed", "edit_summary"]
+			publishes: ["files_changed", "edit_summary", "not_applied"]
 		}
 
 		done: #StepDefinition & _templates.terminal_success & {
