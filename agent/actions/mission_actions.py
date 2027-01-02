@@ -5626,7 +5626,10 @@ def _quality_diagnosis(goal: Any) -> dict:
         goal.description, goal_id=goal.id, repro_block=_goal_repro_block(goal)
     )
     if goal.finding_signature.startswith(RED_TEST_SIGNATURE):
-        dispatch["what_happened"] = goal.verification_evidence
+        dispatch["what_happened"] = (
+            f"{goal.verification_evidence}\n\nRead the test and decide which side is "
+            "wrong: correct the code, or correct the test."
+        )
     return dispatch
 
 

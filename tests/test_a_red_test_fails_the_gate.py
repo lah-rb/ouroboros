@@ -401,10 +401,10 @@ def test_a_red_test_is_settled_on_the_side_the_diagnosis_names(tmp_path, side):
     assert {g.status for g in mission.goals} == {"complete"}
     assert len(mission.goals) == 3  # and no goal about the test file as a file
 
-    # The diagnosis was shown the test, its source and what it printed, and is not
-    # told that the program must match it.
+    # The diagnosis was shown the test, its source and what it printed, is told that
+    # either side may be wrong, and not that the program must match the test.
     seed, *_ = [p for s, p in effects.shown if "## What happened" in p]
-    for part in (TEST, "assert salt() == 3", "30 == 3"):
+    for part in (TEST, "assert salt() == 3", "30 == 3", "correct the test"):
         assert part in seed
     assert "match this interface exactly" not in seed
 
