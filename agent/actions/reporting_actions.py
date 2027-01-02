@@ -716,11 +716,13 @@ def _dispatch_line(report: Any, goal: Any) -> str:
 async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
     """Attach a DirectiveReport to the goal that was being advanced.
 
-    Runs in mission_control after a flow_directive returns. Reads the
+    Runs in every controller after a flow_directive returns. Reads the
     directive_report from last_result and appends it to the goal's
     reports list. Checks if all goals are complete.
 
-    This replaces action_update_task_status.
+    THE REPORT FIRST, THEN THE EVENTS. An event waiting (a pause, a message)
+    is handled in this same cycle, after the report is on its goal: nothing
+    hands the report over a second time.
 
     Context required: mission
     Context optional: last_result, last_status, last_goal_id, events
@@ -736,20 +738,17 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
             context_updates={"mission": mission},
         )
 
-    # What the operator asked for comes first: a pause or an abort does not wait
-    # for the goals to be made.
+    # A mission without goals has nothing to book on. A pause or an abort does
+    # not wait for them to be made: the events go before the plan.
     events = step_input.context.get("events", [])
-    if events:
-        return StepOutput(
-            result={"needs_plan": False, "events_pending": True},
-            observations=f"{len(events)} events pending",
-            context_updates={"mission": mission},
-        )
-
     if not mission.goals:
         return StepOutput(
-            result={"needs_plan": True, "events_pending": False},
-            observations="Mission has no goals — needs planning",
+            result={"needs_plan": not events, "events_pending": bool(events)},
+            observations=(
+                f"{len(events)} events pending"
+                if events
+                else "Mission has no goals — needs planning"
+            ),
             context_updates={"mission": mission},
         )
 
@@ -934,13 +933,14 @@ async def action_attach_directive_report(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={
             "needs_plan": False,
-            "events_pending": False,
+            "events_pending": bool(events),
             "all_goals_complete": all_goals_complete,
         },
         observations=(
             f"Processed cycle result: goal={last_goal_id if last_goal_id else 'none'}, "
             f"status={last_status}"
             + (", ALL GOALS COMPLETE" if all_goals_complete else "")
+            + (f"; {len(events)} events pending" if events else "")
         ),
         context_updates={"mission": mission},
     )
