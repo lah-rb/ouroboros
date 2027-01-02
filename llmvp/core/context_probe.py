@@ -6,8 +6,8 @@
     api/main.py --probe-context a,b,c --probe-no-write
 
 Produces a MEASURED n_ctx ceiling per model, to 2k resolution, so a config stops
-being a guess — `qwen3.5-122b-a10` declares max_tokens_default 262144 against
-n_ctx 131072 precisely because nobody measured it.
+being a guess — `qwen3.5-122b-a10` (archived since) declared max_tokens_default
+262144 against n_ctx 131072 precisely because nobody had measured it.
 
 ── WHY THIS IS REFINEMENT AND NOT A SEARCH (v2, 2026-07-29) ─────────
 v1 bisected blindly from the trained range to find out whether the always-on

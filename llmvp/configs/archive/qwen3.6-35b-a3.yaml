@@ -1,3 +1,9 @@
+# ── ARCHIVED 2027-01-01 ── its weights are gone: the GGUF that `path` names is on neither the Mac nor the rig. The
+# operator, of the configs whose weights are gone: "They can be archived." TO BRING IT BACK: fetch
+# Qwen3.6-35B-A3B-APEX-I-Balanced.gguf (25,624,957,632 bytes when last probed; mudler/Qwen3.6-35B-A3B-APEX-GGUF on
+# Hugging Face), move this file back to configs/, and try effort 0 first: it follows the request's effort since
+# 2026-12-31 and has not been booted so, and an older prompt format could not suppress this model's thinking (below).
+#
 # ── UNRANKED (2026-07-28). The tier-3 standing this carried was measured on
 # the unsloth build; on APEX I-Balanced this is objectively a different model
 # and its old placement no longer describes it. Re-earn a tier from a panel
