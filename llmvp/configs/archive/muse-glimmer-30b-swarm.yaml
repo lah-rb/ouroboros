@@ -1,3 +1,11 @@
+# ── ARCHIVED 2027-01-01 ── its weights are not on the Mac, the machine it serves, and are not being copied back. The
+# operator, that day: "Meta released an updated muse glimmer 1.5 that I expect to fully displace the original. The
+# configs for this rig on the scraper need to stay until 1.5 proves out on the work, but I see no need to copy back."
+# TO BRING IT BACK: copy muse-glimmer-30B-kquant-dynamic.gguf (19,653,957,984 bytes, on the rig as
+# muse-glimmer-30b-cuda's) to `path`, move this file back to configs/muse-glimmer-30b/, and read the wired memory at
+# its first boot: this pool has not been booted since kv_rows went off on 2026-12-31. That a one-off request is served
+# at the effort it asks was checked on 2027-01-01, on the Q8_0 file and a smaller pool.
+#
 # Muse-Glimmer-30B — SWARM (batched decode) variant
 #
 # The single-stream config is muse-glimmer-30b.yaml and is the one to read

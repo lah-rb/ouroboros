@@ -131,7 +131,7 @@ class MissionConfig(BaseModel):
     llmvp_endpoint: str = DEFAULT_LLMVP_ENDPOINT
     # Per-domain inference routing, e.g.
     #   {"curate_remote": {"endpoint": "http://10.0.0.9:8008/graphql",
-    #                      "model": "muse-glimmer-30b-swarm"},
+    #                      "model": "qwen3-next-80b-a3-batched"},
     #    "ocr":           {"endpoint": "http://10.0.0.9:8008/graphql",
     #                      "model": "paddle-ocr-vl-mac"}}
     # Empty = every lane uses llmvp_endpoint, which is the pre-existing

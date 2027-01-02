@@ -162,8 +162,8 @@ class LocalEffects:
         # inference to another host keeps that invariant — the claims, the
         # booking and the gates all stay here — while moving only the tokens.
         # Both endpoint and model are per-domain because a registry name is
-        # host-local: the same weights are "muse-glimmer-30b-cuda" here and
-        # "muse-glimmer-30b-swarm" on the mac.
+        # host-local: the same weights are "paddle-ocr-vl" here and
+        # "paddle-ocr-vl-3060" on the 3060.
         self._llmvp_domains: dict = dict(llmvp_domains or {})
         # The mission's fleet block (agent/scheduler/fleet.py); {} = no fleet
         # lanes. The worker pool reads it at start and merges its routes in.
