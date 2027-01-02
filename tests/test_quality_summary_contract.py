@@ -85,7 +85,11 @@ def test_normalize_repro_handles_none():
 
 def _si(raw: str, mode: str) -> StepInput:
     return StepInput(
-        context={"inference_response": raw, "validation_results": []},
+        context={
+            "inference_response": raw,
+            "validation_results": [],
+            "red_tests": [],
+        },
         params={},
         inputs={"mode": mode},
         meta=FlowMeta(flow_name="quality_gate", step_id="evaluate_results"),

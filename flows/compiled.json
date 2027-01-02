@@ -4020,7 +4020,7 @@
       "reads": [
         "goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
         "goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-        "goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+        "goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
         "reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}"
       ],
       "writes": {
@@ -6490,7 +6490,7 @@
       ],
       "allows": {
         "admission_actions._book": "a goal filed from the gate starts at 1: this run is the first to fail on it",
-        "mission_actions.action_harvest_quality_findings": "as above, for the gate that failed without naming a finding"
+        "mission_actions.action_harvest_quality_findings": "as above, for a red test and for the gate that failed without naming a finding"
       }
     },
     "goals[].round_failures": {
@@ -16790,7 +16790,7 @@
           "reads": [
             "goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
             "goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-            "goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+            "goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
             "reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}"
           ],
           "writes": {
@@ -20095,7 +20095,8 @@
           ]
         },
         "publishes": [
-          "validation_results"
+          "validation_results",
+          "red_tests"
         ],
         "terminal": false
       },
@@ -20791,7 +20792,8 @@
           "required": [
             "inference_response",
             "project_manifest",
-            "validation_results"
+            "validation_results",
+            "red_tests"
           ],
           "optional": []
         },
@@ -28961,7 +28963,7 @@
           "reads": [
             "goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
             "goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-            "goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+            "goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
             "reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}"
           ],
           "writes": {
@@ -31494,7 +31496,7 @@
           "reads": [
             "goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
             "goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-            "goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+            "goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
             "reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}"
           ],
           "writes": {
@@ -34027,7 +34029,7 @@
           "reads": [
             "goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
             "goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-            "goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+            "goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
             "reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}"
           ],
           "writes": {

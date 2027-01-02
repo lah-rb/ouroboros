@@ -54,7 +54,7 @@ async def test_a_finding_about_data_keys_is_kept():
     ("undeclared key ... not in the declared example") is the model's own
     finding: it reaches fix_tasks with the others and fails the gate."""
     out = await action_apply_quality_gate_results(
-        _si({"inference_response": _SUMMARY_WITH_A_KEY_FINDING})
+        _si({"inference_response": _SUMMARY_WITH_A_KEY_FINDING, "red_tests": []})
     )
     tasks = out.context_updates["quality_results"]["fix_tasks"]
     descs = [t["description"] for t in tasks]
@@ -66,7 +66,9 @@ async def test_a_finding_about_data_keys_is_kept():
 @pytest.mark.asyncio
 async def test_no_shape_results_changes_nothing():
     raw = '```json\n{"verdict": "pass", "summary": "clean", "blocking_issues": []}\n```'
-    out = await action_apply_quality_gate_results(_si({"inference_response": raw}))
+    out = await action_apply_quality_gate_results(
+        _si({"inference_response": raw, "red_tests": []})
+    )
     assert out.result["all_passing"] is True
     assert out.context_updates["quality_results"]["fix_tasks"] == []
 

@@ -277,7 +277,7 @@ mission_fields: {
 		cleared_by: ["pass_quality_gate"]
 		allows: {
 			"admission_actions._book":                         "a goal filed from the gate starts at 1: this run is the first to fail on it"
-			"mission_actions.action_harvest_quality_findings": "as above, for the gate that failed without naming a finding"
+			"mission_actions.action_harvest_quality_findings": "as above, for a red test and for the gate that failed without naming a finding"
 		}
 	}
 	"goals[].round_failures": {

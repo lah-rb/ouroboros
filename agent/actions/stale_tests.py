@@ -5,8 +5,16 @@ regression sweep, a repair, a diagnosis. A file that nothing asked for since
 the program changed holds a result about a program that is gone, and the
 quality gate used to pass on it. Here the gate runs such a file again: one
 pytest command for the file alone, as the mission runs its acceptance checks,
-on the cold floor. A file that fails is a row of the gate's evidence; a file
-that passes adds nothing.
+on the cold floor. A file that passes adds nothing. One that fails, and fails
+again when it is run a second time (as the regression sweep asks before it opens
+a goal), is a row of the gate's evidence and a finding that no summary talks
+away: the gate ends rejected with it (operator, 2027-01-01).
+
+WHICH SIDE IS WRONG IS NOT KNOWN HERE. The finding holds the test, its source and
+what it printed, and becomes a quality goal: quality_sweep_next has it diagnosed,
+the diagnosis names the program's file or the test's, file_ops edits the one it
+names, and the next gate runs the test again. A test that stays red opens its goal
+again, until the mission parks with it.
 
 WHAT IS COMPARED is the order of the history store's own entries
 (``agent/history/reader.py`` workspace_log): the last recorded command that ran
@@ -23,16 +31,21 @@ import re
 import shlex
 from dataclasses import dataclass, field
 
-from agent import languages
+from agent import languages, pytest_output
 from agent.actions.authored_test_actions import (
     _canonical_command,
     _runs_pytest,
+    exhibit_of_test,
     is_test_file,
 )
 from agent.actions.check_result import check_result
+from agent.effects.protocol import command_output
 from agent.models import StepInput, StepOutput
 
 logger = logging.getLogger(__name__)
+
+#: The start of a finding's signature, and so of its goal's: one per test file.
+RED_TEST_SIGNATURE = "red-test:"
 
 #: The seconds one test file may take: the most a stored check may ask for.
 _TIMEOUT = 120
@@ -40,6 +53,8 @@ _TIMEOUT = 120
 _SHELL = re.compile(r"[;&|><`$\n]")
 #: pytest options that leave every test of a named file in the run.
 _WHOLE_FILE = re.compile(r"-q+|-v+|-s|-x|-r\w+|--no-header|--tb=\w+")
+#: A file that holds no test judges nothing.
+_NOT_RED = (pytest_output.Outcome.PASSED, pytest_output.Outcome.NO_TESTS)
 
 
 @dataclass
@@ -122,10 +137,48 @@ def due_test_files(log: list[dict], files: list[str], transients: set[str]) -> D
     return due
 
 
+def red_test_finding(path: str, command: str, source: str, last_run: str) -> dict:
+    """The gate's finding for a test file that is red on the program as it is."""
+    text = f"`{path}` fails on the program as it is now"
+    return {
+        "issue": text,
+        "description": text,
+        # Settled by an edit and the gate's next run of the file: no play test
+        # shows what a test does.
+        "class": "quality",
+        "file": path,
+        "signature": f"{RED_TEST_SIGNATURE}{path}",
+        "verification_evidence": exhibit_of_test(path, command, source, last_run),
+        "names": [
+            posixpath.basename(path),
+            *(
+                node.split("::")[-1].split("[")[0]
+                for node in pytest_output.failed_nodes(last_run)
+                if "::" in node
+            ),
+        ],
+    }
+
+
+def with_red_tests(fix_tasks: list, red_tests: list[dict]) -> list:
+    """The summary's findings and those of the red tests. What the summary says
+    itself of a red test (it names the file, or a test that failed in it) is the
+    same finding told again, without the test."""
+    names = {name for red in red_tests for name in red["names"]}
+
+    def told_again(task) -> bool:
+        if isinstance(task, dict):
+            task = task.get("issue") or task.get("description") or ""
+        return any(re.search(rf"\b{re.escape(n)}\b", str(task)) for n in names)
+
+    return [t for t in fix_tasks if not told_again(t)] + red_tests
+
+
 async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
     """Run again every test file whose last result is older than the program.
 
-    Publishes: validation_results (a row per failure).
+    Publishes: validation_results (a row per failure), red_tests (the same as
+    findings).
     """
     from agent.actions.cold_floor import cold_floor
     from agent.actions.diagnosis_session_actions import _pytest_available
@@ -136,17 +189,18 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
 
     effects = step_input.effects
 
-    def said(text: str, rows: list[dict], **result) -> StepOutput:
+    def said(text: str, rows=(), red_tests=(), **result) -> StepOutput:
+        told = {"validation_results": [*rows], "red_tests": [*red_tests]}
         return StepOutput(
             result={"ran": 0, "failed": len(rows), **result},
             observations=text,
-            context_updates={"validation_results": rows},
+            context_updates=told,
         )
 
     log = await effects.workspace_log()
     if log is None:
         logger.warning("stale tests: no record of runs and changes is kept here")
-        return said("No record of runs and changes: no test file run again", [])
+        return said("No record of runs and changes: no test file run again")
     listing = await effects.list_directory(".", recursive=True)
     paths = [e.path for e in listing.entries if e.is_file]
     mission = await effects.load_mission()
@@ -160,17 +214,27 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
         else ""
     )
     if not due.run:
-        return said(f"Every test result is of the program as it is{left}", [])
+        return said(f"Every test result is of the program as it is{left}")
     if not await _pytest_available(effects):
         logger.warning("stale tests: pytest does not run here: %s", due.run)
-        return said(f"pytest does not run here; not run: {', '.join(due.run)}", [])
-    rows = []
+        return said(f"pytest does not run here; not run: {', '.join(due.run)}")
+    rows, red_tests = [], []
     async with cold_floor(effects, mission, None) as floor:
         for path in due.run:
             command = _canonical_command(path)
-            res = await floor.run(["/bin/sh", "-c", command], timeout=_TIMEOUT)
-            if res.return_code == 0 and not res.timed_out:
+            for _ in range(2):  # a red is believed when it holds
+                res = await floor.run(["/bin/sh", "-c", command], timeout=_TIMEOUT)
+                outcome = pytest_output.outcome_of(res)
+                red = outcome not in _NOT_RED
+                if not red:
+                    break
+            if not red:
                 continue
+            source = await effects.read_file(path)
+            printed = command_output(res)
+            red_tests.append(
+                red_test_finding(path, command, source.content or "", printed)
+            )
             rows.append(
                 check_result(
                     path,
@@ -186,5 +250,6 @@ async def action_run_stale_tests(step_input: StepInput) -> StepOutput:
         f"Ran again {len(due.run)} test file(s) whose last result was older than "
         f"the program: {f'failed: {failed}' if rows else 'all passed'}{left}",
         rows,
+        red_tests,
         ran=len(due.run),
     )

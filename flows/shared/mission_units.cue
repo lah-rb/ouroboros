@@ -893,7 +893,7 @@ mission_units: {
 		reads: [
 			"goals[].failed_attempts[].{crashed,diagnosis_summary,flow,pre_headline,reason,target_file,target_symbol}",
 			"goals[].reports[].{change_spec,crashed,diagnosis_kind,failed_edit,files_affected,flow,headline,module_operation,module_statement,recommended_flow,related_symbols,root_cause,status,summary,target_file,target_symbol}",
-			"goals[].{description,diagnosis_traced,diagnosis_unresolved,id,repro_commands,round_failures,status,type,verification_evidence}",
+			"goals[].{description,diagnosis_traced,diagnosis_unresolved,finding_signature,id,repro_commands,round_failures,status,type,verification_evidence}",
 			"reopen_pairs[].{reopened_goal_id,state,trigger_goal_id}",
 		]
 		writes: {

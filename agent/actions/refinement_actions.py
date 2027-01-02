@@ -977,11 +977,16 @@ async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput
     Reads the LLM summary of project-wide validation, extracts issues,
     records them as notes, and returns pass/fail status. The director
     decides what to dispatch based on quality_results in context. Every
-    blocking issue the summary names becomes a fix_task.
+    blocking issue the summary names becomes a fix_task, and so does every test
+    file that is red (red_tests), whatever the summary says: the gate does not
+    pass over one.
     """
+    from agent.actions.stale_tests import with_red_tests
+
     effects = step_input.effects
     raw = step_input.context.get("inference_response", "")
     validation_results = step_input.context.get("validation_results", [])
+    red_tests = step_input.context["red_tests"]
 
     # Parse the quality summary
     summary = _parse_quality_summary(str(raw))
@@ -989,11 +994,11 @@ async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput
     if not summary:
         # Fallback: check validation_results directly
         failed_checks = [r for r in validation_results if not r.get("passed", True)]
-        all_passing = len(failed_checks) == 0
+        all_passing = not (failed_checks or red_tests)
         return StepOutput(
             result={
                 "all_passing": all_passing,
-                "has_findings": False,
+                "has_findings": bool(red_tests),
                 "issues_found": len(failed_checks),
             },
             observations=f"Quality gate: {'PASS' if all_passing else 'FAIL'} "
@@ -1002,13 +1007,13 @@ async def action_apply_quality_gate_results(step_input: StepInput) -> StepOutput
                 "quality_results": {
                     "all_passing": all_passing,
                     "summary": f"{len(failed_checks)} check failures",
-                    "fix_tasks": [],
+                    "fix_tasks": red_tests,
                 },
             },
         )
 
-    all_passing = summary.get("all_passing", True)
-    fix_tasks = summary.get("fix_tasks", [])
+    all_passing = summary.get("all_passing", True) and not red_tests
+    fix_tasks = with_red_tests(summary.get("fix_tasks") or [], red_tests)
 
     # Completion mode verifies findings before harvest; notes for the
     # survivors are pushed by apply_verification_results so refuted

@@ -106,7 +106,8 @@ quality_gate: #FlowDefinition & {
 
 		// The gate asks nothing new of the program here: a test file whose last
 		// recorded run is older than the program is run again, alone and on the
-		// cold floor (agent/actions/stale_tests.py). Only a failure is a row.
+		// cold floor (agent/actions/stale_tests.py). Only a failure is a row, and
+		// it is a finding too: evaluate_results puts it beside the summary's.
 		run_stale_tests: #StepDefinition & {
 			action:      "run_stale_tests"
 			description: "Run again each test file whose last result is older than the program"
@@ -114,7 +115,7 @@ quality_gate: #FlowDefinition & {
 				type: "rule"
 				rules: [{condition: "true", transition: "profile_oracle"}]
 			}
-			publishes: ["validation_results"]
+			publishes: ["validation_results", "red_tests"]
 		}
 
 		// Profile-gated oracle (repair → regression). task_profile is threaded in
@@ -576,7 +577,7 @@ quality_gate: #FlowDefinition & {
 			context: {
 				// data_shape_results retired with the exemplar eviction
 				// (operator, 2026-08-08 — see the data_shape_check tombstone).
-				required: ["inference_response", "project_manifest", "validation_results"]
+				required: ["inference_response", "project_manifest", "validation_results", "red_tests"]
 			}
 			resolver: {
 				type: "rule"

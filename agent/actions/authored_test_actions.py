@@ -691,22 +691,29 @@ async def authored_test_exhibit(effects, goal, last_run: str = "") -> str:
     path = str(rec.get("path", "") or "")
     if not path:
         return ""
-    parts = [f"Test file: {path}"]
-    if rec.get("command"):
-        parts.append(f"The framework runs it with: {rec['command']}")
-    source = ""
+    source, moved = "", ""
     for candidate in (path, f"{QUARANTINE_DIR}/{path.rsplit('/', 1)[-1]}"):
         try:
             fc = await effects.read_file(candidate)
         except Exception:  # noqa: BLE001 - an exhibit never breaks its caller
             continue
         if getattr(fc, "exists", False) and getattr(fc, "content", ""):
-            source = fc.content.rstrip()
-            if candidate != path:
-                parts.append(f"(moved to {candidate})")
+            source, moved = fc.content, candidate if candidate != path else ""
             break
-    if source:
-        parts.append(f"Its source:\n{source}")
+    return exhibit_of_test(path, str(rec.get("command") or ""), source, last_run, moved)
+
+
+def exhibit_of_test(
+    path: str, command: str, source: str, last_run: str, moved: str = ""
+) -> str:
+    """A test file as a diagnosis is shown it."""
+    parts = [f"Test file: {path}"]
+    if command:
+        parts.append(f"The framework runs it with: {command}")
+    if moved:
+        parts.append(f"(moved to {moved})")
+    if source.strip():
+        parts.append(f"Its source:\n{source.rstrip()}")
     if (last_run or "").strip():
         parts.append(f"Its last run printed:\n{last_run.strip()}")
     return "\n\n".join(parts)

@@ -38,6 +38,7 @@ from agent.actions.reporting_actions import (
     STRUCTURAL_WRITER_ROLES,
     is_infrastructure_file,
 )
+from agent.actions.stale_tests import RED_TEST_SIGNATURE
 
 logger = logging.getLogger(__name__)
 
@@ -5586,6 +5587,18 @@ def _rget(report: Any, key: str, default: Any = "") -> Any:
     return getattr(report, key, default)
 
 
+def _quality_diagnosis(goal: Any) -> dict:
+    """The dispatch of a quality goal's diagnosis. A red test is told by what it is
+    and printed when the gate last ran it: its finding is one line, and the
+    diagnosis must see the test to say which side is wrong."""
+    dispatch = _diag_dispatch_from_quality_finding(
+        goal.description, goal_id=goal.id, repro_block=_goal_repro_block(goal)
+    )
+    if goal.finding_signature.startswith(RED_TEST_SIGNATURE):
+        dispatch["what_happened"] = goal.verification_evidence
+    return dispatch
+
+
 def _diag_dispatch_from_quality_finding(
     issue: str, *, goal_id: str = "", file_hint: str = "", repro_block: str = ""
 ) -> dict:
@@ -5635,7 +5648,9 @@ def _fileops_dispatch_from_quality_diagnosis(
 ) -> dict | None:
     """Map a diagnose_issue report (dict OR DirectiveReport) to a dispatch_config
     for a quality goal — file_ops for a code fix, project_ops for an
-    environment/manifest one. None only when there is nothing actionable.
+    environment/manifest one. None when there is nothing actionable, as when the
+    diagnosis says that nothing is to be edited (``retest``): the file it names
+    then is the one it found right.
 
     PROJECT_OPS USED TO RETURN NONE HERE (fixed 2026-08-10, operator: "there
     is no meaningful distinction between a 'quality' goal and a functional
@@ -5653,6 +5668,8 @@ def _fileops_dispatch_from_quality_diagnosis(
     pyproject.toml, not code.
     """
     recommended = (str(_rget(report, "recommended_flow", "")) or "file_ops").strip()
+    if recommended == "retest":
+        return None
     target_file = str(_rget(report, "target_file", "") or "").strip()
     target_symbol = str(_rget(report, "target_symbol", "") or "").strip()
     if target_file.lower() in _JUNK_TARGET_TOKENS:
@@ -5881,8 +5898,10 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
                                  then worked with that
       - existing & incomplete -> skip (already being worked)
 
-    A gate that failed naming no finding is filed as a goal here, unasked: its
-    cause is one the gate worked out, never another goal's behaviour.
+    Filed as a goal here, unasked, because the gate worked its cause out itself: a
+    gate that failed naming no finding, and a red test (stale_tests). Admission
+    could find a red test to be about another goal's behaviour and send that goal to
+    a play test, which corrects neither the program nor the test.
 
     Result: ``harvested`` (-> check_phase: admission, then the sweeps)
     or ``blocked`` (nothing is left but findings out of reopens -> the mission
@@ -6051,7 +6070,7 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     # harmless (a real regression may legitimately recur); the second
     # suppresses (refuted_claims, count_refuted_claims). Matched on the
     # task's text signature so deterministic and prose findings both match.
-    proposed = reopened = skipped = suppressed = 0
+    proposed = reopened = skipped = suppressed = filed_now = 0
     spent: dict[str, tuple[Any, str]] = {}  # by signature: out of reopens
     for task in fix_tasks:
         sig = _quality_finding_signature(task)
@@ -6126,6 +6145,18 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
             else:
                 skipped += 1
             continue
+        if sig.startswith(RED_TEST_SIGNATURE):
+            filed = quality_goal(
+                description=_text,
+                origin="quality_gate",
+                finding_signature=sig,
+                associated_files=[task["file"]],
+                verification_evidence=evidence,
+            )
+            filed.gate_failures = 1
+            mission.goals.append(filed)
+            filed_now += 1
+            continue
         # A finding no goal has the signature of is proposed: the admission step
         # compares it with the goals. A task that names its file (a data file,
         # typically) is associated with it, so the diagnose seed surfaces that
@@ -6159,17 +6190,18 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
         await effects.save_mission(mission)
 
     logger.info(
-        "Quality harvest: %d proposed + %d reopened goal(s) (%d in flight, "
-        "%d suppressed, %d out of reopens)",
+        "Quality harvest: %d proposed + %d filed + %d reopened goal(s) (%d in "
+        "flight, %d suppressed, %d out of reopens)",
         proposed,
+        filed_now,
         reopened,
         skipped,
         suppressed,
         len(spent),
     )
-    if spent and not (proposed or reopened or skipped):
+    if spent and not (proposed or reopened or skipped or filed_now):
         return await _park_on_reopen_limit(list(spent.values()), mission, effects)
-    if suppressed and not (proposed or reopened or skipped):
+    if suppressed and not (proposed or reopened or skipped or filed_now):
         # Every finding this round was non-actionable — a twice-refuted noise
         # pattern, or a coverage gap a completed goal already establishes. The
         # gate has nothing to act on. A gate failing SOLELY on suppressed
@@ -6210,7 +6242,8 @@ async def action_harvest_quality_findings(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={"harvested": True},
         observations=(
-            f"Quality gate: {proposed} finding(s) proposed + {reopened} reopened goal(s) "
+            f"Quality gate: {proposed} finding(s) proposed + {filed_now} filed + "
+            f"{reopened} reopened goal(s) "
             f"({skipped} already in flight, {suppressed} suppressed, "
             f"{len(spent)} out of reopens)"
         ),
@@ -7193,11 +7226,7 @@ async def _quality_round_failed(goal: Any, mission: Any, effects: Any) -> StepOu
         ),
         context_updates={
             "dispatch_config": {
-                **_diag_dispatch_from_quality_finding(
-                    goal.description,
-                    goal_id=goal.id,
-                    repro_block=_goal_repro_block(goal),
-                ),
+                **_quality_diagnosis(goal),
                 "failed_attempts_context": _failed_attempts_context(goal),
             }
         },
@@ -7358,13 +7387,7 @@ async def action_quality_sweep_next(step_input: StepInput) -> StepOutput:
     return StepOutput(
         result={"needs_fix": True},
         observations=f"Quality sweep: diagnosing '{goal.description[:50]}'",
-        context_updates={
-            "dispatch_config": _diag_dispatch_from_quality_finding(
-                goal.description,
-                goal_id=goal.id,
-                repro_block=_goal_repro_block(goal),
-            )
-        },
+        context_updates={"dispatch_config": _quality_diagnosis(goal)},
     )
 
 
