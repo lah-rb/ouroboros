@@ -32,7 +32,7 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 | `mission.goals[].capability_absent` **(disagree)** | 3 | widen: once False it stays False; owner `complete` | answered |
 | `mission.goals[].search_findings` **(disagree)** | 2 | append, one entry a source; the goal keeps the last five, older ones go to the archive | answered |
 | `mission.goals[].search_findings_source` **(disagree)** | 2 | goes: part of the entry above | answered |
-| `mission.pending_warnings` **(disagree)** | 3 | owner: `raise_warning` | answered |
+| `mission.pending_warnings` **(disagree)** | 3 | gone (2027-01-02): what it held goes to the goal it belongs to | answered |
 | `mission.pending_directive` **(disagree)** | 5 | append, one entry an author; emptied only by the design pass that read them | answered |
 | `mission.goals[].acceptance_checks` **(disagree)** | 7 | owner: `ground_goal_acceptance` for derived checks, `_store` for the authored one; `retire(check, why)` for the rest | answered |
 | `mission.goals[].acceptance_grounded` **(disagree)** | 3 | owner: whoever owns `acceptance_checks` | answered |
@@ -52,7 +52,7 @@ a record it has made and not saved yet. "Outside any step" is the loop, the arch
 | `mission.goals[].diagnosis_traced` | 3 | owner: the diagnosis conclusion | answered |
 | `mission.goals[].diagnosis_unresolved` | 3 | owner: the diagnosis conclusion | answered |
 | `mission.reopen_pairs[].state` | 3 | transition: counting, held, then resolved or unreconciled | answered |
-| `mission.pending_warnings[].status` | 2 | transition: pending, dispatched, abandoned | answered |
+| `mission.pending_warnings[].status` | 2 | gone with the list | answered |
 | `mission.architecture` | 2 | latest, through `store_design` | answered |
 | `mission.common_cause_seen` | 2 | append; `forget(signature)` | answered |
 | `mission.polish_entries` | 2 | count (only up) | answered |
@@ -580,42 +580,11 @@ Exists only to say which of the two wrote last.
 
 ### `mission.pending_warnings`
 
-**owner: `raise_warning`**
+**gone (2027-01-02)**
 
-`raise_warning` finds an existing warning by kind and subject, re-arms it and gives it up after its attempts. Three
-actions append a record themselves, so the same finding can stand twice and never be given up.
-
-**Answer:** The rest in the table look solid. (2026-12-31)
-
-- `action_gate_goal_acceptance`, `agent/actions/pipeline_actions.py:2129`
-
-  ```python
-  for c in armed:
-      c["required"] = False
-  mission.pending_warnings.append(
-      WarningRecord(
-          kind="authored_test_unsatisfied",
-  ```
-
-- `action_reconcile_acceptance`, `agent/actions/pipeline_actions.py:2668`
-
-  ```python
-  from agent.persistence.models import WarningRecord
-  for k in harness:
-      mission.pending_warnings.append(
-          WarningRecord(
-              kind="authored_test_harness_broken",
-  ```
-
-- `raise_warning`, `agent/persistence/models.py:1929`
-
-  ```python
-  existing = self.find_warning(kind, subject)
-  if existing is None:
-      self.pending_warnings.append(
-          WarningRecord(
-              kind=kind,
-  ```
+No diagnosis of a warning ever led to an edit. A part of a fix that was left out is the goal's next edit
+(`goals[].reports[].not_applied`); a goal's own red test is a goal of its own (`stale_tests.settle_apart`); a runtime file
+nobody declared is noted in `observed_transient_files`, and that is all.
 
 
 ### `mission.pending_directive`
@@ -1481,27 +1450,7 @@ Three writers, one for each change. A model of what `status` could be.
 
 ### `mission.pending_warnings[].status`
 
-**transition: pending, dispatched, abandoned**
-
-Both writers are methods of the mission record.
-
-**Answer:** Blocks 2 and 3 look safe as is. (2026-12-31)
-
-- `raise_warning`, `agent/persistence/models.py:1943`
-
-  ```python
-      return False
-  if existing.attempts >= max_attempts:
-      existing.status = "abandoned"
-  ```
-
-- `dispatch_warning`, `agent/persistence/models.py:1968`
-
-  ```python
-      continue
-  w.attempts += 1
-  w.status = "dispatched"
-  ```
+**gone with the list (2027-01-02)**
 
 
 ### `mission.architecture`

@@ -61,7 +61,6 @@ _MUTATORS = {
 _OPS = {
     "NoteAppendOp": ("notes", "append"),
     "LedgerAppendOp": ("workspace_ledger", "append"),
-    "WarningAppendOp": ("pending_warnings", "append"),
     "MissionStatusOp": ("status", "set"),
 }
 _NAMED_OPS = {

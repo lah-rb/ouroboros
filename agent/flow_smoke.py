@@ -67,6 +67,7 @@ SAMPLE_INPUTS: dict[str, object] = {
     "expected_outcome": "The validation checks pass for main.py.",
     "change_spec": "Write the tasks to todo.json as a JSON list.",
     "validation_errors": "main.py:1: SyntaxError: invalid syntax",
+    "error_output": "main.py:1: SyntaxError: invalid syntax",
     "mission_objective": "Build a simple TODO app with Python",
     "architecture_run_command": "python main.py",
     "file_context": {

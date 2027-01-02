@@ -26,8 +26,6 @@ from agent.persistence.models import (
     NoteRecord,
     PlanReplaceOp,
     ResearchPlanState,
-    WarningAppendOp,
-    WarningRecord,
     WorkspaceLedgerEntry,
 )
 
@@ -70,7 +68,7 @@ def test_replace_from_is_delta_shaped(tmp_path):
 def _corpus_mission(tmp_path) -> MissionState:
     """A corpus mission holding every kind of record a running corpus
     mission does: goals of each type (a milestone, reports, failed attempts,
-    a reopened one), notes at the archive's cap, warnings,
+    a reopened one), notes at the archive's cap,
     the ledger, a research plan, the fleet block, knobs and lane domains in
     the config, the cycle counter, and the meta flags."""
     goals = []
@@ -104,7 +102,6 @@ def _corpus_mission(tmp_path) -> MissionState:
         goals=goals,
         notes=[NoteRecord(content=f"note {i}", category="general", tags=["lane", f"t{i % 3}"],
                           source_flow="curate_drain") for i in range(100)],
-        pending_warnings=[WarningRecord(kind="unaccounted_runtime_file", subject="save.json")],
         workspace_ledger=[WorkspaceLedgerEntry(kind="check", status="success")],
         observed_transient_files=["save.json"],
         research_plan=ResearchPlanState(
@@ -258,7 +255,6 @@ def test_corrupt_journal_falls_back_to_view(tmp_path):
 PARITY = [
     ("note_append", [NoteAppendOp(entry=NoteRecord(content="n2").model_dump())], True),
     ("ledger_append", [LedgerAppendOp(entry=WorkspaceLedgerEntry(kind="check").model_dump())], True),
-    ("warning_append", [WarningAppendOp(entry=WarningRecord(kind="k").model_dump())], True),
     ("counter_inc", [CounterIncOp(field="cycles_consumed", n=3)], True),
     ("mission_status", [MissionStatusOp(status="paused")], True),
     ("field_set", [FieldSetOp(key="pending_directive", value="next")], True),

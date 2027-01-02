@@ -52,12 +52,6 @@ class PhaseRule:
                             OR a sweep-reopened grounded incomplete goal exists
                             (re-clear it) -> ``phase`` (runs the bidirectional
                             cross-goal acceptance-check regression suite)
-      warnings_pending    — any ``mission.pending_warnings`` entry with
-                            ``status == "pending"`` -> ``phase`` (the second
-                            evidence channel: deterministic findings with no
-                            PTY session behind them). Self-limiting — a
-                            dispatch marks the entry ``dispatched`` and,
-                            once attempts are spent, ``abandoned``
       polish_pending      — the mission has consumer passes left
                             (``polish_entries < config.polish_max_entries``)
                             -> ``phase``
@@ -70,7 +64,6 @@ class PhaseRule:
         "flag_unset",
         "attr_truthy",
         "regression_pending",
-        "warnings_pending",
         "polish_pending",
         "terminal",
     ]
@@ -402,20 +395,6 @@ def evaluate_phases(mission: Any, phases: tuple[PhaseRule, ...]) -> tuple[str, s
                     and getattr(g, "acceptance_checks", None)
                 )
                 for g in getattr(mission, "goals", []) or []
-            ):
-                return rule.phase, rule.observation
-            continue
-
-        if rule.kind == "warnings_pending":
-            # Any evidenced warning still awaiting a fix attempt. `dispatched`
-            # and `abandoned` both read as false here, so the divert fires at
-            # most once per raise and a warning that cannot be cleared stops
-            # diverting after WARNING_MAX_ATTEMPTS instead of starving the
-            # functional queue forever. Safe on a None mission and on an old
-            # mission.json that predates the field.
-            if any(
-                getattr(w, "status", "") == "pending"
-                for w in getattr(mission, "pending_warnings", None) or []
             ):
                 return rule.phase, rule.observation
             continue

@@ -19,7 +19,7 @@ import "list"
 #PhaseRule: {
 	// What the rule tests; agent/flow_sets.py PhaseRule documents each kind
 	// and evaluate_phases implements it.
-	kind: "requires_planning" | "goal_type_incomplete" | "flag_unset" | "attr_truthy" | "regression_pending" | "warnings_pending" | "polish_pending" | "terminal"
+	kind: "requires_planning" | "goal_type_incomplete" | "flag_unset" | "attr_truthy" | "regression_pending" | "polish_pending" | "terminal"
 	// The phase the rule returns when it fires.
 	phase: string & =~"^[a-z][a-z0-9_]*$"
 	// goal_type_incomplete: the goal type counted.
@@ -64,13 +64,6 @@ flow_sets: [Name=string]: #FlowSet & {name: Name}
 phase_ladder: {
 	structural:  10
 	environment: 20
-	// Evidenced warnings sit between the environment existing and the next
-	// functional goal: a deterministic finding is cheap to fix and its cost
-	// compounds if the functional phase builds on top of it. Ranked (not 0
-	// like replan / regression, which are uncappable): a top_phase that
-	// stops short of functional runs no behavioural sessions, so there is
-	// nothing observed worth diverting for.
-	warning:    25
 	functional: 30
 	test_suite: 40
 	quality:    50
@@ -163,18 +156,6 @@ _code_pipeline_phases: [
 		flag:        "environment_verified"
 		observation: "All structural goals complete — environment needs verification"
 		rank:        phase_ladder.environment
-	},
-	// Evidenced warnings, the second evidence channel: a deterministic check
-	// (unaccounted runtime file, unreachable room graph, cross-module type
-	// mismatch) has no PTY session behind it and so no other route into the
-	// repair loop. BEFORE functional so a finding is cleared before more work
-	// is built on it, AFTER environment so the workspace exists first.
-	// Self-limiting via WarningRecord.attempts -> abandoned.
-	{
-		kind:        "warnings_pending"
-		phase:       "warning"
-		observation: "Evidenced warning pending — diverting to diagnose before the next goal"
-		rank:        phase_ladder.warning
 	},
 	{
 		kind:        "goal_type_incomplete"

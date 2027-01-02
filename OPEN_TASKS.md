@@ -1142,7 +1142,7 @@ nothing. The evaluator stays primary (a green authored test cannot certify,
 only veto — `parse_evaluation` still requires `goal_met==true`). The
 model-writes-bad-tests risk is handled by the controls plus a quarantine:
 an authored test is never disarmed, but at 3 behavioural contradictions it
-is demoted to advisory and raises a `WarningRecord` — bounding that mistake
+is demoted to advisory and becomes a goal of its own — bounding that mistake
 at 3 rounds against the 51 the derived check cost.
 
 STILL OPEN: deterministic-mode goals are gated out (the acceptance rung

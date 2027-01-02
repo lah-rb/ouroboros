@@ -403,14 +403,12 @@ class PersistenceManager:
         from agent.persistence.mission_doc import op_skip_reason
         from agent.persistence.models import (
             NoteRecord,
-            WarningRecord,
             WorkspaceLedgerEntry,
         )
 
         _entry_types = {
             "note_append": ("notes", NoteRecord),
             "ledger_append": ("workspace_ledger", WorkspaceLedgerEntry),
-            "warning_append": ("pending_warnings", WarningRecord),
         }
 
         def assign(obj, name: str, value) -> None:

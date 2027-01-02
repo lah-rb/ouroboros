@@ -300,4 +300,4 @@ def test_crashed_rounds_do_not_demote_an_authored_test():
         action_gate_goal_acceptance(StepInput(inputs={"goal_id": goal.id}, effects=fx))
     )
     assert len(goal.failed_attempts) == _AUTHORED_ATTEMPT_CEILING
-    assert fx.call_count("run_command") == 0 and not mission.pending_warnings
+    assert fx.call_count("run_command") == 0 and mission.goals == [goal]

@@ -89,14 +89,11 @@ def test_the_game_challenge_missions_run_the_code_pipeline(path):
     assert (config.flow_set, config.top_phase) == ("code_core", "quality")
 
 
-def test_warning_is_a_legal_ceiling_from_flags_and_from_yaml(tmp_path):
-    assert "warning" in TOP_PHASES
-    assert _create(tmp_path, "--objective", "x", "--top-phase", "warning")[
-        "top_phase"
-    ] == ("warning")
-    assert MissionYAMLConfig(objective="x", top_phase="warning").top_phase == (
-        "warning"
-    )
+@pytest.mark.parametrize("rung", TOP_PHASES)
+def test_every_rung_is_a_legal_ceiling_from_flags_and_from_yaml(tmp_path, rung):
+    made = _create(tmp_path, "--objective", "x", "--top-phase", rung)
+    assert made["top_phase"] == rung
+    assert MissionYAMLConfig(objective="x", top_phase=rung).top_phase == rung
 
 
 def test_a_top_phase_off_the_ladder_is_refused_naming_the_rungs():

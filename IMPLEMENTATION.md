@@ -140,7 +140,7 @@ mode: {$ref: "input.mode", default: "fix"}
 
 // Fallback chain — first non-null wins
 observation: {$ref: "context.director_analysis", fallback: [
-    {$ref: "context.dispatch_warning"},
+    {$ref: "context.dispatch_note"},
     "Plan revision needed",
 ]}
 ```

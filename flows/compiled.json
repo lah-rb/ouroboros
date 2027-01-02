@@ -2993,7 +2993,6 @@
         "environment_verified",
         "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
         "pending_directive",
-        "pending_warnings[].status",
         "polish_entries",
         "proposals[].state",
         "quality_verified",
@@ -3288,8 +3287,7 @@
         "architecture.modules[].file",
         "architecture.{creation_order,transient_files}",
         "notes[].content",
-        "observed_transient_files",
-        "pending_warnings[].{attempts,evidence,kind,status,subject}"
+        "observed_transient_files"
       ],
       "writes": {
         "notes": [
@@ -3297,15 +3295,6 @@
         ],
         "observed_transient_files": [
           "append"
-        ],
-        "pending_warnings": [
-          "append"
-        ],
-        "pending_warnings[].evidence": [
-          "set"
-        ],
-        "pending_warnings[].status": [
-          "set"
         ]
       }
     },
@@ -4614,19 +4603,6 @@
       ],
       "writes": {}
     },
-    "warning_sweep_next": {
-      "reads": [
-        "pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"
-      ],
-      "writes": {
-        "pending_warnings[].attempts": [
-          "raise"
-        ],
-        "pending_warnings[].status": [
-          "set"
-        ]
-      }
-    },
     "write_patched_file": {
       "reads": [
         "config.task_profile"
@@ -5360,15 +5336,6 @@
           "rank": 20
         },
         {
-          "kind": "warnings_pending",
-          "phase": "warning",
-          "goal_type": "",
-          "flag": "",
-          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
-          "attr": "architecture",
-          "rank": 25
-        },
-        {
           "kind": "goal_type_incomplete",
           "phase": "functional",
           "goal_type": "functional",
@@ -5492,15 +5459,6 @@
           "observation": "All structural goals complete \u2014 environment needs verification",
           "attr": "architecture",
           "rank": 20
-        },
-        {
-          "kind": "warnings_pending",
-          "phase": "warning",
-          "goal_type": "",
-          "flag": "",
-          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
-          "attr": "architecture",
-          "rank": 25
         },
         {
           "kind": "goal_type_incomplete",
@@ -5628,15 +5586,6 @@
           "rank": 20
         },
         {
-          "kind": "warnings_pending",
-          "phase": "warning",
-          "goal_type": "",
-          "flag": "",
-          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
-          "attr": "architecture",
-          "rank": 25
-        },
-        {
           "kind": "goal_type_incomplete",
           "phase": "functional",
           "goal_type": "functional",
@@ -5760,15 +5709,6 @@
           "observation": "All structural goals complete \u2014 environment needs verification",
           "attr": "architecture",
           "rank": 20
-        },
-        {
-          "kind": "warnings_pending",
-          "phase": "warning",
-          "goal_type": "",
-          "flag": "",
-          "observation": "Evidenced warning pending \u2014 diverting to diagnose before the next goal",
-          "attr": "architecture",
-          "rank": 25
         },
         {
           "kind": "goal_type_incomplete",
@@ -5960,7 +5900,6 @@
   "phase_ladder": {
     "structural": 10,
     "environment": 20,
-    "warning": 25,
     "functional": 30,
     "test_suite": 40,
     "quality": 50,
@@ -6670,33 +6609,6 @@
         "mission_actions.action_derive_directive_goals",
         "polish_actions.action_harvest_polish_findings"
       ]
-    },
-    "pending_warnings": {
-      "ruling": "owner",
-      "why": "raise_warning finds the one there is, re-arms it and gives it up after its attempts",
-      "by": [
-        "models.raise_warning"
-      ]
-    },
-    "pending_warnings[].status": {
-      "ruling": "transition",
-      "why": "pending, dispatched, abandoned",
-      "changes": {
-        "raised, or given up": [
-          "models.raise_warning"
-        ],
-        "sent to a diagnosis": [
-          "models.dispatch_warning"
-        ]
-      }
-    },
-    "pending_warnings[].attempts": {
-      "ruling": "count",
-      "why": "diagnoses spent on it",
-      "by": [
-        "models.dispatch_warning"
-      ],
-      "cleared_by": []
     },
     "reopen_pairs[].state": {
       "ruling": "transition",
@@ -10279,12 +10191,12 @@
         "goal_id",
         "flow_directive",
         "working_directory",
-        "target_file_path"
+        "target_file_path",
+        "error_output"
       ],
       "optional": [
         "goal_description",
         "error_description",
-        "error_output",
         "what_happened",
         "error_headline",
         "file_context",
@@ -10458,11 +10370,11 @@
         "context": {
           "required": [
             "flow_directive",
-            "file_context"
+            "file_context",
+            "error_output"
           ],
           "optional": [
             "goal_description",
-            "error_output",
             "error_description",
             "what_happened",
             "error_headline",
@@ -14678,8 +14590,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -14687,15 +14598,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -14728,8 +14630,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -14737,15 +14638,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -15205,7 +15097,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -15247,10 +15138,6 @@
             {
               "condition": "result.phase == 'environment'",
               "transition": "dispatch_environment_setup"
-            },
-            {
-              "condition": "result.phase == 'warning'",
-              "transition": "warning_sweep_next"
             },
             {
               "condition": "result.phase == 'functional'",
@@ -16229,97 +16116,6 @@
           "dispatch_config"
         ],
         "terminal": false
-      },
-      "warning_sweep_next": {
-        "action": "warning_sweep_next",
-        "description": "Take the next evidenced warning and build its diagnosis dispatch",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "mission": {
-          "reads": [
-            "pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"
-          ],
-          "writes": {
-            "pending_warnings[].attempts": [
-              "raise"
-            ],
-            "pending_warnings[].status": [
-              "set"
-            ]
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.needs_diagnosis == true",
-              "transition": "dispatch_warning_diagnosis"
-            },
-            {
-              "condition": "true",
-              "transition": "check_phase"
-            }
-          ]
-        },
-        "publishes": [],
-        "may_publish": {
-          "mission": "nothing was changed on the mission",
-          "dispatch_config": "no warning is waiting"
-        },
-        "terminal": false
-      },
-      "dispatch_warning_diagnosis": {
-        "action": "noop",
-        "description": "Diagnose an evidenced warning (no session behind it)",
-        "context": {
-          "required": [
-            "dispatch_config",
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "terminal": false,
-        "status": "dispatched",
-        "tail_call": {
-          "flow": "diagnose_issue",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "goal_id": "",
-            "flow_directive": {
-              "$ref": "context.dispatch_config.flow_directive"
-            },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "working_directory": {
-              "$ref": "context.mission.config.working_directory"
-            }
-          }
-        }
       },
       "dispatch_functional_test": {
         "action": "noop",
@@ -20788,8 +20584,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -20797,15 +20592,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -21252,8 +21038,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -21261,15 +21046,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -21300,8 +21076,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -21309,15 +21084,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -24154,8 +23920,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -24163,15 +23928,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -24249,8 +24005,7 @@
             "architecture.modules[].file",
             "architecture.{creation_order,transient_files}",
             "notes[].content",
-            "observed_transient_files",
-            "pending_warnings[].{attempts,evidence,kind,status,subject}"
+            "observed_transient_files"
           ],
           "writes": {
             "notes": [
@@ -24258,15 +24013,6 @@
             ],
             "observed_transient_files": [
               "append"
-            ],
-            "pending_warnings": [
-              "append"
-            ],
-            "pending_warnings[].evidence": [
-              "set"
-            ],
-            "pending_warnings[].status": [
-              "set"
             ]
           }
         },
@@ -27405,7 +27151,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -27447,10 +27192,6 @@
             {
               "condition": "result.phase == 'environment'",
               "transition": "dispatch_environment_setup"
-            },
-            {
-              "condition": "result.phase == 'warning'",
-              "transition": "warning_sweep_next"
             },
             {
               "condition": "result.phase == 'functional'",
@@ -28391,97 +28132,6 @@
           "dispatch_config"
         ],
         "terminal": false
-      },
-      "warning_sweep_next": {
-        "action": "warning_sweep_next",
-        "description": "Take the next evidenced warning and build its diagnosis dispatch",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "mission": {
-          "reads": [
-            "pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"
-          ],
-          "writes": {
-            "pending_warnings[].attempts": [
-              "raise"
-            ],
-            "pending_warnings[].status": [
-              "set"
-            ]
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.needs_diagnosis == true",
-              "transition": "dispatch_warning_diagnosis"
-            },
-            {
-              "condition": "true",
-              "transition": "check_phase"
-            }
-          ]
-        },
-        "publishes": [],
-        "may_publish": {
-          "mission": "nothing was changed on the mission",
-          "dispatch_config": "no warning is waiting"
-        },
-        "terminal": false
-      },
-      "dispatch_warning_diagnosis": {
-        "action": "noop",
-        "description": "Diagnose an evidenced warning (no session behind it)",
-        "context": {
-          "required": [
-            "dispatch_config",
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "terminal": false,
-        "status": "dispatched",
-        "tail_call": {
-          "flow": "diagnose_issue",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "goal_id": "",
-            "flow_directive": {
-              "$ref": "context.dispatch_config.flow_directive"
-            },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "working_directory": {
-              "$ref": "context.mission.config.working_directory"
-            }
-          }
-        }
       },
       "dispatch_functional_test": {
         "action": "noop",
@@ -29938,7 +29588,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -29980,10 +29629,6 @@
             {
               "condition": "result.phase == 'environment'",
               "transition": "dispatch_environment_setup"
-            },
-            {
-              "condition": "result.phase == 'warning'",
-              "transition": "warning_sweep_next"
             },
             {
               "condition": "result.phase == 'functional'",
@@ -30924,97 +30569,6 @@
           "dispatch_config"
         ],
         "terminal": false
-      },
-      "warning_sweep_next": {
-        "action": "warning_sweep_next",
-        "description": "Take the next evidenced warning and build its diagnosis dispatch",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "mission": {
-          "reads": [
-            "pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"
-          ],
-          "writes": {
-            "pending_warnings[].attempts": [
-              "raise"
-            ],
-            "pending_warnings[].status": [
-              "set"
-            ]
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.needs_diagnosis == true",
-              "transition": "dispatch_warning_diagnosis"
-            },
-            {
-              "condition": "true",
-              "transition": "check_phase"
-            }
-          ]
-        },
-        "publishes": [],
-        "may_publish": {
-          "mission": "nothing was changed on the mission",
-          "dispatch_config": "no warning is waiting"
-        },
-        "terminal": false
-      },
-      "dispatch_warning_diagnosis": {
-        "action": "noop",
-        "description": "Diagnose an evidenced warning (no session behind it)",
-        "context": {
-          "required": [
-            "dispatch_config",
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "terminal": false,
-        "status": "dispatched",
-        "tail_call": {
-          "flow": "diagnose_issue",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "goal_id": "",
-            "flow_directive": {
-              "$ref": "context.dispatch_config.flow_directive"
-            },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "working_directory": {
-              "$ref": "context.mission.config.working_directory"
-            }
-          }
-        }
       },
       "dispatch_functional_test": {
         "action": "noop",
@@ -32471,7 +32025,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -32513,10 +32066,6 @@
             {
               "condition": "result.phase == 'environment'",
               "transition": "dispatch_environment_setup"
-            },
-            {
-              "condition": "result.phase == 'warning'",
-              "transition": "warning_sweep_next"
             },
             {
               "condition": "result.phase == 'functional'",
@@ -33457,97 +33006,6 @@
           "dispatch_config"
         ],
         "terminal": false
-      },
-      "warning_sweep_next": {
-        "action": "warning_sweep_next",
-        "description": "Take the next evidenced warning and build its diagnosis dispatch",
-        "context": {
-          "required": [
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "mission": {
-          "reads": [
-            "pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"
-          ],
-          "writes": {
-            "pending_warnings[].attempts": [
-              "raise"
-            ],
-            "pending_warnings[].status": [
-              "set"
-            ]
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.needs_diagnosis == true",
-              "transition": "dispatch_warning_diagnosis"
-            },
-            {
-              "condition": "true",
-              "transition": "check_phase"
-            }
-          ]
-        },
-        "publishes": [],
-        "may_publish": {
-          "mission": "nothing was changed on the mission",
-          "dispatch_config": "no warning is waiting"
-        },
-        "terminal": false
-      },
-      "dispatch_warning_diagnosis": {
-        "action": "noop",
-        "description": "Diagnose an evidenced warning (no session behind it)",
-        "context": {
-          "required": [
-            "dispatch_config",
-            "mission"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "config": {},
-        "publishes": [],
-        "terminal": false,
-        "status": "dispatched",
-        "tail_call": {
-          "flow": "diagnose_issue",
-          "input_map": {
-            "mission_id": {
-              "$ref": "input.mission_id"
-            },
-            "goal_id": "",
-            "flow_directive": {
-              "$ref": "context.dispatch_config.flow_directive"
-            },
-            "goal_description": {
-              "$ref": "context.dispatch_config.goal_description",
-              "default": ""
-            },
-            "target_file_path": {
-              "$ref": "context.dispatch_config.target_file_path",
-              "default": ""
-            },
-            "what_happened": {
-              "$ref": "context.dispatch_config.what_happened",
-              "default": ""
-            },
-            "error_headline": {
-              "$ref": "context.dispatch_config.error_headline",
-              "default": ""
-            },
-            "working_directory": {
-              "$ref": "context.mission.config.working_directory"
-            }
-          }
-        }
       },
       "dispatch_functional_test": {
         "action": "noop",
@@ -35013,7 +34471,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -36254,7 +35711,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -37158,7 +36614,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",
@@ -41003,7 +40458,6 @@
             "environment_verified",
             "goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
             "pending_directive",
-            "pending_warnings[].status",
             "polish_entries",
             "proposals[].state",
             "quality_verified",

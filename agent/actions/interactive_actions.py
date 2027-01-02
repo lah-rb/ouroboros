@@ -2011,58 +2011,20 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
                 known.add(path)
                 recorded.append(path)
 
-    # An observed runtime file is evidence of a missing/incomplete
-    # DECLARATION. The observed list above is the operational, self-healing
-    # account (the pre-session flush reads it); the warning below keeps the
-    # audit trail and gives the declaration repair a route. The queue
-    # de-duplicates while pending, re-arms if the file keeps appearing
-    # after a fix attempt, and abandons after WARNING_MAX_ATTEMPTS so it
-    # can never starve the functional loop.
-    observed_flushed = list(observed)
-    if observed_flushed and mission is not None:
-        raised = 0
-        for path in observed_flushed:
-            raised += bool(
-                mission.raise_warning(
-                    kind="unaccounted_runtime_file",
-                    subject=path,
-                    evidence=(
-                        f"The behavioural session created `{path}` (absent from "
-                        f"the pre-session snapshot, present at session close), "
-                        f"it matches the program-generated state heuristic, and "
-                        f"no architecture.transient_files entry accounts for it "
-                        f"(declared: {safe_patterns or 'nothing'}). It was "
-                        f"RECORDED by observation and will be deleted at the "
-                        f"next session's pre-flush, so no later session starts "
-                        f"with its state — but the declaration is still wrong, "
-                        f"and any session path without a snapshot stays exposed."
-                    ),
-                    prescribed_fix=(
-                        f"Declare `{path}` in architecture.transient_files, "
-                        f"citing the write site in the source (the project_ops "
-                        f"declare_artifacts step persists this)."
-                    ),
-                    source_flow="flush_transient_files",
-                )
-            )
-        if raised or recorded:
-            try:
-                await effects.save_mission(mission)
-            except Exception:  # noqa: BLE001 - flush is best-effort, never fatal
-                logger.debug("flush: could not persist warnings", exc_info=True)
-        logger.warning(
-            "flush_transient_files: OBSERVED %d undeclared runtime file(s) "
-            "created by this session and recorded them for pre-session flush: "
-            "%s (%d warning(s) queued for the declaration fix)",
-            len(observed_flushed),
-            ", ".join(observed_flushed),
-            raised,
-        )
-    elif recorded and mission is not None:
+    # The observed list is the whole account of an undeclared runtime file: the
+    # pre-session flush reads it, and no edit could declare the file, since the
+    # design is no file of the program's.
+    if recorded and mission is not None:
         try:
             await effects.save_mission(mission)
         except Exception:  # noqa: BLE001 - flush is best-effort, never fatal
             logger.debug("flush: could not persist observed list", exc_info=True)
+        logger.warning(
+            "flush_transient_files: OBSERVED %d undeclared runtime file(s) "
+            "created by this session and recorded them for pre-session flush: %s",
+            len(recorded),
+            ", ".join(recorded),
+        )
 
     accounted = victims + observed
     if accounted:
@@ -2070,10 +2032,10 @@ async def action_flush_transient_files(step_input: StepInput) -> StepOutput:
             f"Recorded {len(accounted)} transient file(s) for pre-session "
             f"flush: {', '.join(accounted)}"
         )
-        if observed_flushed:
+        if observed:
             observation += (
-                f" ({len(observed_flushed)} by observation, undeclared: "
-                f"{', '.join(observed_flushed)})"
+                f" ({len(observed)} by observation, undeclared: "
+                f"{', '.join(observed)})"
             )
     elif not declared:
         observation = "no transient_files declared — nothing to flush"

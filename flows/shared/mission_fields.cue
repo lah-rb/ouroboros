@@ -375,20 +375,6 @@ mission_fields: {
 		why:     "it says that the directive carries a consumer round's design questions"
 		by: ["contention_actions.rule_on_reversal", "mission_actions.action_derive_directive_goals", "polish_actions.action_harvest_polish_findings"]
 	}
-	"pending_warnings": {
-		ruling: "owner"
-		why:    "raise_warning finds the one there is, re-arms it and gives it up after its attempts"
-		by: ["models.raise_warning"]
-	}
-	"pending_warnings[].status": {
-		ruling: "transition"
-		why:    "pending, dispatched, abandoned"
-		changes: {
-			"raised, or given up": ["models.raise_warning"]
-			"sent to a diagnosis": ["models.dispatch_warning"]
-		}
-	}
-	"pending_warnings[].attempts": {ruling: "count", why: "diagnoses spent on it", by: ["models.dispatch_warning"], cleared_by: []}
 	"reopen_pairs[].state": {
 		ruling: "transition"
 		why:    "counting, held, then resolved or unreconciled"

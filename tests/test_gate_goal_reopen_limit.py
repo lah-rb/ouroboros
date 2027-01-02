@@ -39,7 +39,6 @@ def _parked_on(run: Run, failures: int, issue: str) -> None:
     assert run.ended == "paused"
     (note,) = [n for n in run.mission.notes if "gate_blocked" in n.tags]
     assert issue in note.content and f"in {failures} gate runs" in note.content
-    assert run.mission.pending_warnings == []
     (goal,) = [g for g in run.mission.goals if g.gate_failures]
     assert (goal.status, goal.reports) == ("incomplete", [])
 

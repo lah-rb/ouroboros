@@ -12,7 +12,7 @@ from agent.persistence.models import (
     ArchitectureState,
     GoalRecord,
     MissionState,
-    WarningRecord,
+    WorkspaceLedgerEntry,
 )
 from dev.flow_contract import snapshots, states
 from agent.mission_scan import field_path
@@ -63,19 +63,19 @@ def test_every_read_gets_one_reason(flows, steps):
 
 def test_an_invariant_is_held_against_real_records():
     goal = GoalRecord(description="Lists the plants", type="functional")
-    warning = WarningRecord(kind="k", subject="s", evidence="e", prescribed_fix="p")
+    entry = WorkspaceLedgerEntry(kind="k", description="d", status="s")
     mission = json.loads(
         MissionState(
             objective="Track plants",
             config={"working_directory": "."},
             goals=[goal],
-            pending_warnings=[warning],
+            workspace_ledger=[entry],
         ).model_dump_json()
     )
     held = states.check_records([(mission, [])])
     row = held["a functional goal", "mission.goals[].interaction_mode"]
     assert row == (0, 1)
-    row = held["every warning", "mission.pending_warnings[].subject"]
+    row = held["every ledger entry", "mission.workspace_ledger[].description"]
     assert row == (1, 1)
 
 

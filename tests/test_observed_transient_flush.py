@@ -14,10 +14,9 @@ DURING this session AND looks like runtime state AND is not protected. A file
 that pre-dates the session is never deleted on observation, however state-like
 it looks: we did not watch it appear, so deleting it is not ours to decide.
 
-The observed flush also RAISES the campaign's first evidenced warning
-(kind="unaccounted_runtime_file"), because the operational contamination being
-handled does not make the declaration correct — and snapshotless paths stay
-exposed until it is fixed.
+The observed list is the whole account of such a file. It went to a queue of
+warnings too, whose diagnoses could only ask for a declaration that no edit can
+make.
 """
 
 from __future__ import annotations
@@ -146,29 +145,23 @@ class TestObservedFlush:
         assert "observation" in out.observations
 
     # Session end deletes nothing (deferred deletion, 2026-08-07): what it
-    # decides is what it RECORDS for the next pre-session flush and what it
-    # warns about. The three tests below asserted "not deleted" at session
+    # decides is what it RECORDS for the next pre-session flush. The three tests below asserted "not deleted" at session
     # end, where nothing is ever deleted, so none could fail (2026-12-13).
-
-    @staticmethod
-    def _recorded(m) -> tuple[list[str], list[str]]:
-        """(the observed list, the subjects of the warnings raised)."""
-        return list(m.observed_transient_files), [w.subject for w in m.pending_warnings]
 
     @pytest.mark.asyncio
     async def test_a_pre_existing_state_file_is_NOT_observation_flushed(self):
         """shipped_state.json was there before the session — we did not watch
-        it appear, so it is not recorded for deletion (nor warned about by
-        observation); the save the session wrote is."""
+        it appear, so it is not recorded for deletion; the save the session
+        wrote is."""
         _, _, m = await _session_wrote(_mission(transient=[]), {"save.json": "{}"})
-        assert self._recorded(m) == (["save.json"], ["save.json"])
+        assert m.observed_transient_files == ["save.json"]
 
     @pytest.mark.asyncio
     async def test_an_appeared_non_state_file_is_left_alone(self):
         """The heuristic still gates: a .txt the session wrote is not runtime
         state and is not ours to delete."""
         _, _, m = await _session_wrote(_mission(transient=[]), {"notes.txt": "n"})
-        assert self._recorded(m) == ([], [])
+        assert m.observed_transient_files == []
 
     @pytest.mark.asyncio
     async def test_protected_files_survive_even_when_they_appear(self):
@@ -184,7 +177,7 @@ class TestObservedFlush:
             m,
             {"engine.py": "rewritten", "levels.json": "{}", "save.json": "{}"},
         )
-        assert self._recorded(m) == (["save.json"], ["save.json"])
+        assert m.observed_transient_files == ["save.json"]
 
     @pytest.mark.asyncio
     async def test_a_declared_file_is_recorded_by_declaration_not_double_counted(self):
@@ -192,8 +185,7 @@ class TestObservedFlush:
         out, fx, mission = await _session_wrote(m, {"save.json": "{}"})
         assert _rm_targets(fx) == set(), "session end must not delete"
         assert "save.json" in out.observations  # recorded for pre-session flush
-        # Covered by the declaration -> no warning: the declaration is right.
-        assert mission.pending_warnings == []
+        assert mission.observed_transient_files == []
         assert "observation" not in out.observations
 
     @pytest.mark.asyncio
@@ -206,46 +198,17 @@ class TestObservedFlush:
         fx = _fx(after, m)
         await action_flush_transient_files(_flush_input(fx, snapshot=None))
         assert _rm_targets(fx) == set()
-        assert m.pending_warnings == []
-
-
-class TestTheFirstProducer:
-    @pytest.mark.asyncio
-    async def test_an_observed_flush_raises_the_warning(self):
-        _, _, m = await _session_wrote(_mission(transient=[]), {"save.json": "{}"})
-        assert len(m.pending_warnings) == 1
-        w = m.pending_warnings[0]
-        assert w.kind == "unaccounted_runtime_file"
-        assert w.subject == "save.json"
-        assert w.status == "pending"
-        assert "transient_files" in w.prescribed_fix
+        assert m.observed_transient_files == []
 
     @pytest.mark.asyncio
-    async def test_a_second_session_does_not_duplicate_the_warning(self):
-        """The program rewrites save.json every session; the queue must hold
-        ONE pending entry, not one per session."""
+    async def test_the_record_is_saved_once_for_each_new_file(self):
+        """The program rewrites save.json every session."""
         m = _mission(transient=[])
-        await _session_wrote(m, {"save.json": "{}"})
-        await _session_wrote(m, {"save.json": "{}"})
-        assert len(m.pending_warnings) == 1
-        assert m.pending_warnings[0].status == "pending"
-
-    @pytest.mark.asyncio
-    async def test_the_warning_is_persisted(self):
-        _, fx, _ = await _session_wrote(_mission(transient=[]), {"save.json": "{}"})
-        assert fx.call_count("save_mission") >= 1
-
-    @pytest.mark.asyncio
-    async def test_reappearance_after_a_fix_attempt_re_arms(self):
-        """The full loop with the real queue: observe -> warn -> dispatch
-        (a fix is tried) -> the file appears again -> re-armed pending."""
-        m = _mission(transient=[])
-        await _session_wrote(m, {"save.json": "{}"})
-        m.dispatch_warning(m.pending_warnings[0].id)
-        assert m.pending_warnings[0].status == "dispatched"
-        await _session_wrote(m, {"save.json": "{}"})
-        assert m.pending_warnings[0].status == "pending"
-        assert m.pending_warnings[0].attempts == 1
+        _, fx, _ = await _session_wrote(m, {"save.json": "{}"})
+        assert fx.call_count("save_mission") == 1
+        _, fx, _ = await _session_wrote(m, {"save.json": "{}"})
+        assert fx.call_count("save_mission") == 0
+        assert m.observed_transient_files == ["save.json"]
 
 
 class TestTripwireAddressing:
@@ -272,8 +235,8 @@ class TestTripwireAddressing:
 
     @pytest.mark.asyncio
     async def test_observed_and_flushed_files_are_not_double_reported(self):
-        """Observation handled it and queued a warning; the tripwire note is
-        for what observation could NOT touch."""
+        """Observation handled it; the tripwire note is for what observation
+        could NOT touch."""
         m = _mission(transient=[])
         pre = {k: v for k, v in _PRE_SESSION.items() if k != "shipped_state.json"}
         _, fx, _ = await _session_wrote(m, {"save.json": "{}"}, snapshot_files=pre)

@@ -26,7 +26,7 @@ corrupt the document or diverge replicas.
 
 Field census → container routing (mirrors MissionState):
   counters:  cycles_consumed
-  logs:      notes, workspace_ledger, pending_warnings,
+  logs:      notes, workspace_ledger,
              observed_transient_files, principles
   plan map:  research_plan, architecture, task_definition  (owner-replace)
   goals map: goal id → Map of the GoalRecord's fields (+ _ord for order)
@@ -44,7 +44,6 @@ COUNTER_FIELDS = ("cycles_consumed",)
 LOG_FIELDS = (
     "notes",
     "workspace_ledger",
-    "pending_warnings",
     "observed_transient_files",
     "principles",
 )
@@ -54,7 +53,6 @@ PLAN_FIELDS = ("research_plan", "architecture", "task_definition")
 _APPEND_OPS = {
     "note_append": "notes",
     "ledger_append": "workspace_ledger",
-    "warning_append": "pending_warnings",
 }
 
 _ORD_KEY = "_ord"

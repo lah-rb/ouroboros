@@ -28,7 +28,7 @@ from agent.mission_table import Step, field_table, fields_made
 _PHASE = re.compile(r"result\.phase == '(\w+)'")
 
 GOAL, REPORT = "mission.goals[]", "mission.goals[].reports[]"
-WARNING, LEDGER = "mission.pending_warnings[]", "mission.workspace_ledger[]"
+LEDGER = "mission.workspace_ledger[]"
 DESIGN = "mission.architecture"
 _PLAY = ("interact", "survey")
 
@@ -54,12 +54,6 @@ INVARIANTS: tuple[Invariant, ...] = (
         f"{DESIGN}.state_shapes[]",
         lambda r: True,
         ("name", "owner", "structure", "consumed_by"),
-    ),
-    (
-        "every warning",
-        WARNING,
-        lambda r: True,
-        ("subject", "evidence", "prescribed_fix"),
     ),
     ("every ledger entry", LEDGER, lambda r: True, ("kind", "description", "status")),
     (

@@ -64,7 +64,7 @@ import "list"
 //
 //   // Fallback chain — context.X or context.Y or "literal"
 //   observation: {$ref: "context.director_analysis", fallback: [
-//       {$ref: "context.dispatch_warning"},
+//       {$ref: "context.dispatch_note"},
 //       "Plan revision needed",
 //   ]}
 //

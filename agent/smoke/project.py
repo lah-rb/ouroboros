@@ -26,7 +26,6 @@ from agent.persistence.models import (
     ProposalRecord,
     ReopenEvent,
     ReopenPair,
-    WarningRecord,
 )
 
 WHEN = "2026-01-05T08:00:00+00:00"
@@ -366,17 +365,6 @@ def stuck() -> MissionState:
     ]
     seen = _report("interact", "failed", terminal_output="nothing was printed")
     return _late([_due(reports=[seen], failed_attempts=tries, escalation_count=2)])
-
-
-@state(FILES)
-def warned() -> MissionState:
-    warning = WarningRecord(
-        kind="undeclared_dependency",
-        subject="pytest",
-        evidence="ModuleNotFoundError: pytest",
-        prescribed_fix="Declare it in pyproject.toml.",
-    )
-    return _late([_due()], pending_warnings=[warning])
 
 
 @state(FILES)

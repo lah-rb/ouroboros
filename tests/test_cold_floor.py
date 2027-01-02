@@ -198,8 +198,8 @@ async def test_the_record_step_after_the_probe_records_the_session_not_the_probe
     tmp_path,
 ):
     """The record step is untouched and runs after the probe on the
-    workspace as the session left it: the session's save is recorded and
-    warned about once; the probe's own file never reaches it."""
+    workspace as the session left it: the session's save is recorded; the
+    probe's own file never reaches it."""
     goal = _goal()
     fx, _m = await _after_session(tmp_path, goals=[goal])
     await ground_goal_acceptance(fx, goal, [_check(C1, "c1")], snapshot=["main.py"])
@@ -208,7 +208,6 @@ async def test_the_record_step_after_the_probe_records_the_session_not_the_probe
 
     after = await fx.load_mission()
     assert after.observed_transient_files == ["savegame.json"]
-    assert [w.subject for w in after.pending_warnings] == ["savegame.json"]
 
 
 @pytest.mark.asyncio

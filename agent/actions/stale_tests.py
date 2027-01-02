@@ -14,9 +14,10 @@ away: the gate ends rejected with it (operator, 2027-01-01).
 
 WHICH SIDE IS WRONG IS NOT KNOWN HERE. The finding holds the test, its source and
 what it printed, and becomes a quality goal (red_test_goal; settle_apart files the
-same one for a goal's own test): quality_sweep_next has it diagnosed, the diagnosis names the program's file or the test's, file_ops edits the one it
-names, and the next gate runs the test again. A test that stays red opens its goal
-again, until the mission parks with it.
+same one for a goal's own test): quality_sweep_next has it diagnosed, the diagnosis
+names the program's file or the test's, file_ops edits the one it names, and the
+next gate runs the test again. A test that stays red opens its goal again, until the
+mission parks with it.
 
 WHICH EDIT BROKE A TEST (round_that_broke). A goal's own test runs when its edit
 lands (mission_actions._authored_test_at_landing). The edit is taken back only when

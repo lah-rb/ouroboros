@@ -86,11 +86,10 @@ diagnose_issue: #FlowDefinition & {
 	}
 
 	input: {
-		required: ["mission_id", "goal_id", "flow_directive", "working_directory", "target_file_path"]
+		required: ["mission_id", "goal_id", "flow_directive", "working_directory", "target_file_path", "error_output"]
 		optional: [
 			"goal_description",
 			"error_description",
-			"error_output",
 			"what_happened",
 			"error_headline",
 			"file_context",
@@ -197,10 +196,10 @@ diagnose_issue: #FlowDefinition & {
 			action:      "start_diagnosis_session"
 			description: "Open session; inject Goal / What happened / What crashed / Transcript / Project / Prior attempts"
 			context: {
-				required: ["flow_directive", "file_context"]
+				required: ["flow_directive", "file_context", "error_output"]
 				optional: [
 					"goal_description",
-					"error_output", "error_description",
+					"error_description",
 					"what_happened", "error_headline",
 					"failed_attempts_context",
 				]

@@ -329,7 +329,6 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "mission_actions",
         (
             "quality_sweep_next",
-            "warning_sweep_next",
             "run_test_suite_gate",
             "regression_sweep",
             "store_env_escalation_findings",

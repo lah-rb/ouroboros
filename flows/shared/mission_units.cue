@@ -244,7 +244,6 @@ mission_units: {
 			"environment_verified",
 			"goals[].{acceptance_checks,acceptance_grounded,id,regression_check_failed,regression_reopened,status,type}",
 			"pending_directive",
-			"pending_warnings[].status",
 			"polish_entries",
 			"proposals[].state",
 			"quality_verified",
@@ -441,14 +440,10 @@ mission_units: {
 			"architecture.{creation_order,transient_files}",
 			"notes[].content",
 			"observed_transient_files",
-			"pending_warnings[].{attempts,evidence,kind,status,subject}",
 		]
 		writes: {
 			"notes": ["append"]
 			"observed_transient_files": ["append"]
-			"pending_warnings": ["append"]
-			"pending_warnings[].evidence": ["set"]
-			"pending_warnings[].status": ["set"]
 		}
 	}
 	format_architecture_summary: {
@@ -1247,13 +1242,6 @@ mission_units: {
 	}
 	synth_plan_round: {
 		reads: ["config.synth"]
-	}
-	warning_sweep_next: {
-		reads: ["pending_warnings[].{attempts,evidence,id,kind,prescribed_fix,source_flow,status,subject}"]
-		writes: {
-			"pending_warnings[].attempts": ["raise"]
-			"pending_warnings[].status": ["set"]
-		}
 	}
 	write_patched_file: {
 		reads: ["config.task_profile"]
