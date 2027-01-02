@@ -177,7 +177,6 @@ RESTS_AT = {
     "qwen3.8-27b-batched": 10,
     "inkling-2-mini-26b-a3": 75,
     "inkling-2-mini-26b-a3-batched": 75,
-    "muse-glimmer-30b-swarm": 75,
 }
 
 
@@ -245,11 +244,13 @@ def test_the_older_qwens_have_one_head_at_every_effort():
     assert [r.think for r in got.values()] == [False, False, False, True, True, True]
 
 
-@pytest.mark.parametrize("name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3"])
+@pytest.mark.parametrize(
+    "name", ["qwen3.5-122b-a10", "qwen3.6-35b-a3", "muse-glimmer-30b-swarm"]
+)
 def test_a_config_whose_weights_are_gone_is_archived(name):
-    """The operator, 2027-01-01, of the configs whose weights are on no machine: "They can be archived." Each answers to
-    no name any more and says in its first lines when, why, and what would bring it back.
-    """
+    """The operator, 2027-01-01, of the configs whose weights are on no machine: "They can be archived"; and of the
+    Mac's Muse, whose file only the rig has: "I see no need to copy back." Each answers to no name any more and says in
+    its first lines when, why, and what would bring it back."""
     assert name not in LIVE and C.resolve_config_path(name) is None
     head = (C.CONFIGS_DIR / "archive" / f"{name}.yaml").read_text()[:1200]
     assert head.startswith("# ── ARCHIVED 2027-01-01 ──")

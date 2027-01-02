@@ -293,8 +293,8 @@ def test_r1_catches_the_record_a_swarm_choke_with_no_reason(tmp_path):
     """The swarm configs held their workers to 32,768 in the server's default, which also capped the mission's
     own unbudgeted turns; the choke is the flow's worker_max_tokens now. Put back without its allowance, R1
     names it; the live family is clean."""
-    root = _copy_live(tmp_path, "muse-glimmer-30b")
-    swarm = "muse-glimmer-30b/muse-glimmer-30b-swarm.yaml"
+    root = _copy_live(tmp_path, "gpt-oss-120b-a5")
+    swarm = "gpt-oss-120b-a5/gpt-oss-120b-a5-swarm-524k.yaml"
     assert _r1(check_catalog(root)) == set()
     _edit(root / swarm, _set("generation", "max_tokens_default", value=32768))
     findings = [f for f in check_catalog(root) if f.rule is Rule.R1]
@@ -999,7 +999,6 @@ ASKED = {
     "laguna-s-2.1/laguna-s-2.1-apex.yaml": (125.8, 245.9),
     "mistral-medium-3.5-128b.yaml": (7.9, 128.1),
     "gpt-oss-120b-a5/gpt-oss-120b-a5-swarm-524k.yaml": (170.3, 279.2),
-    "muse-glimmer-30b/muse-glimmer-30b-swarm.yaml": (197.8, 294.3),
 }
 
 

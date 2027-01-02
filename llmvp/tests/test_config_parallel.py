@@ -146,7 +146,6 @@ def test_the_macs_gpt_oss_pool_holds_four_whole_windows():
         "gpt-oss-120b-a5-swarm-524k",
         "gpt-oss-120b-a5-corpus-131k",
         "gpt-oss-120b-a5-swarm",
-        "muse-glimmer-30b-swarm",
         "qwen3.8-27b-batched",
     ],
 )

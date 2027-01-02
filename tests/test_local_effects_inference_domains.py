@@ -73,12 +73,13 @@ def test_a_hosts_client_is_the_one_its_routes_share(tmp_path):
 
 
 def test_a_mapped_domain_routes_to_its_own_endpoint_and_model(tmp_path):
-    fx = _fx(tmp_path, {"curate": {"endpoint": MAC, "model": "muse-glimmer-30b-swarm"}})
+    route = {"endpoint": MAC, "model": "qwen3-next-80b-a3-batched"}
+    fx = _fx(tmp_path, {"curate": route})
     client = fx._get_inference("curate")
     assert client._endpoint == MAC
-    # The registry name is HOST-LOCAL: the same weights are -cuda here and
-    # -swarm on the mac, so a domain that moves hosts must carry its model.
-    assert client._model == "muse-glimmer-30b-swarm"
+    # The registry name is HOST-LOCAL (one model, a config per machine), so a
+    # domain that moves hosts must carry its model.
+    assert client._model == "qwen3-next-80b-a3-batched"
 
 
 def test_an_unmapped_domain_falls_back_to_the_mission_endpoint(tmp_path):
