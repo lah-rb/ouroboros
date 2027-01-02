@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast as stdlib_ast
 import json
 import logging
+import textwrap
 from typing import Any
 
 from agent import languages
@@ -1314,8 +1315,12 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
 
     new_body = _symbol_code(response)
 
+    cause = ""
     if not new_body.strip():
         cause = why_no_code(response)
+    elif _defines_nothing(file_path, new_body):
+        cause = f"refused: the reply was not a {kind_label}"
+    if cause:
         logger.warning("No rewrite for %s: %s", name, cause)
         has_next = len(queue) > 0
         _drop(cause)
@@ -1357,7 +1362,9 @@ async def action_rewrite_symbol_turn(step_input: StepInput) -> StepOutput:
             retry_response = await _do_inference(correction_prompt)
             new_body = _symbol_code(retry_response)
             kind_ok = (
-                _validate_symbol_kind(new_body, kind) if new_body.strip() else False
+                bool(new_body.strip())
+                and not _defines_nothing(file_path, new_body)
+                and _validate_symbol_kind(new_body, kind)
             )
         except Exception as e:
             logger.warning("Re-prompt for kind correction failed: %s", e)
@@ -1925,6 +1932,22 @@ def _count_top_level_defs(code: str) -> int:
         ):
             count += 1
     return count
+
+
+def _defines_nothing(file_path: str, code: str) -> bool:
+    """Whether a reply for a symbol of a Python file parses and holds no definition:
+    a JSON object, a bare statement, a comment. In the symbol's place it takes the
+    symbol out of a file that still parses, so no later check can see it. One that
+    does not parse is left to the parse of the spliced file.
+    """
+    if not file_path.endswith(".py"):
+        return False
+    code = textwrap.dedent(code)  # a method may come at its place in the class
+    try:
+        stdlib_ast.parse(code)
+    except SyntaxError:
+        return False
+    return _count_top_level_defs(code) == 0
 
 
 def _validate_symbol_kind(code: str, expected_kind: str) -> bool:

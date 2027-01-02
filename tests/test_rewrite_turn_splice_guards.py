@@ -1,13 +1,17 @@
 """The guards between a model's symbol rewrite and the file it is spliced into.
 
 ``action_rewrite_symbol_turn`` asks the model for ONE symbol's new body and
-splices it over that symbol's lines. Three guards stand in the way of a reply
+splices it over that symbol's lines. Four guards stand in the way of a reply
 that would corrupt the file, and each is driven here through the real turn
 with scripted replies (found unrun by the whole suite in the 2026-12-13
 test-suite audit, whose two "splice" files tested copies of the code):
 
 - the KIND gate: a function where a class stood (or the reverse) is asked for
   again once, then refused;
+- a reply that parses and DEFINES NOTHING (a JSON object, a bare statement, a
+  comment) is refused at once. It is no wrong kind and not too many definitions,
+  and the spliced file parses without the symbol: three functions went that way
+  in one edit, and the program could not start (gpt-oss, 2027-01-02);
 - the SCOPE gate (88c audit): a reply holding several top-level definitions
   is a whole file or several symbols, and splicing it into one symbol's lines
   leaves duplicate definitions that still parse, so the post-splice parse
@@ -67,15 +71,17 @@ _ROOM = (
 )
 
 
-def _fenced(code: str) -> str:
-    return f"```python\n{code}```"
+def _fenced(code: str, language: str = "python") -> str:
+    return f"```{language}\n{code}```"
 
 
-async def _rewrite(source: str, target: str, replies: list[str], related=()):
+async def _rewrite(
+    source: str, target: str, replies: list[str], related=(), language="python"
+):
     """Prepare the batch and drain it, as patch.cue's begin_rewrite ->
     rewrite_symbol loop does. Returns the final context, each turn's result
     and the number of model replies the batch consumed."""
-    effects = MockEffects(inference_responses=[_fenced(r) for r in replies])
+    effects = MockEffects(inference_responses=[_fenced(r, language) for r in replies])
     session_id = await effects.start_inference_session()
     prepared = await action_prepare_next_rewrite(
         StepInput(
@@ -160,6 +166,75 @@ async def test_a_wrong_reply_twice_is_refused_and_the_file_is_untouched(case):
     assert results == [{"rewrite_success": False, "has_next": False}]
     assert turns == 2
     assert not context.get("already_rewritten")
+
+
+# ── a reply that defines nothing ─────────────────────────────────────
+
+_ASKS_FOR_A_FILE = '{\n  "action": "read_file",\n  "path": "shed.py"\n}\n'
+_DEFINES_NOTHING = {
+    # As the model wrote it: it wanted to read a file first.
+    "a request in JSON": _ASKS_FOR_A_FILE,
+    "the same at the method's column": textwrap.indent(_ASKS_FOR_A_FILE, "    "),
+    "a comment": "# unchanged\n",
+    "a bare string": '"""Names the room."""\n',
+    "a call": "describe(room)\n",
+    "the body without its def": "if self.name:\n    return self.name\n",
+}
+_TARGETS = {
+    "a function": ("helper", "helper"),
+    "a class": ("Room", "Room"),
+    "a method, by its class": ("Room.describe", "Room.describe"),
+    "a method, without its class": ("describe", "Room.describe"),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", list(_TARGETS))
+@pytest.mark.parametrize("reply", list(_DEFINES_NOTHING))
+async def test_a_reply_that_defines_nothing_never_reaches_the_file(reply, target):
+    """It is not asked for again in this session: the symbol is left over, for the
+    goal's next edit."""
+    named, symbol = _TARGETS[target]
+    language = "json" if "JSON" in reply else "python"
+    context, results, turns = await _rewrite(
+        _SOURCE, named, [_DEFINES_NOTHING[reply]] * 2, language=language
+    )
+    assert _content(context) == _SOURCE
+    assert results == [{"rewrite_success": False, "has_next": False}]
+    assert turns == 1
+    assert not context.get("already_rewritten")
+    (dropped,) = context["dropped_rewrites"]
+    assert (dropped["symbol"], dropped["gone"]) == (symbol, False)
+
+
+@pytest.mark.asyncio
+async def test_nor_does_it_as_the_second_answer_to_a_wrong_kind():
+    context, results, turns = await _rewrite(
+        _SOURCE, "Room", [_HELPER, _ASKS_FOR_A_FILE]
+    )
+    assert _content(context) == _SOURCE and turns == 2
+    assert results == [{"rewrite_success": False, "has_next": False}]
+
+
+@pytest.mark.asyncio
+async def test_the_next_symbol_of_the_batch_is_not_shown_it():
+    """It was shown as the code the batch had settled on, and the next two replies
+    had its shape."""
+    context, results, _turns = await _rewrite(
+        _SOURCE, "Room.describe", [_ASKS_FOR_A_FILE, _HELPER], related=["helper"]
+    )
+    assert [r["rewrite_success"] for r in results] == [False, True]
+    assert list(context["already_rewritten"]) == [f"{_PATH}:helper"]
+
+
+@pytest.mark.asyncio
+async def test_a_definition_of_another_name_is_written_in_the_symbols_place():
+    """What the gates ask is a definition of the symbol's kind, not its name."""
+    context, results, turns = await _rewrite(_SOURCE, "helper", [_OTHER])
+    assert _content(context) == _SOURCE.replace(
+        "def helper(x):\n    return x + 1\n", _OTHER
+    )
+    assert results == [{"rewrite_success": True, "has_next": False}] and turns == 1
 
 
 # ── the post-splice parse gate ───────────────────────────────────────

@@ -111,7 +111,11 @@ def test_an_edit_that_did_it_all_leaves_nothing():
     assert _finalized()["not_applied"] == []
 
 
-def test_the_report_of_the_edit_has_it():
+NO_CODE = '```json\n{"action": "read_file", "path": "kitchen.py"}\n```'
+
+
+@pytest.mark.parametrize("reply", ["", NO_CODE], ids=["empty", "no definition"])
+def test_the_report_of_the_edit_has_it(reply):
     """Through file_ops and patch as they are compiled."""
     effects = MockEffects(
         mission=_mission(GoalRecord(id="g", description="Soup", type="functional")),
@@ -120,7 +124,7 @@ def test_the_report_of_the_edit_has_it():
             ".agent/env.json": '{"py": {"syntax": ["check"]}}',
         },
         commands={"check": CommandResult(0, "", "", "check")},
-        inference_responses=[BOILED, "", "Boiled, not seasoned."],
+        inference_responses=[BOILED, reply, "Boiled, not seasoned."],
     )
     result = asyncio.run(
         execute_flow(
@@ -143,6 +147,8 @@ def test_the_report_of_the_edit_has_it():
     report = result.context["directive_report"]
     assert report["status"] == "success", report["summary"]
     assert report["not_applied"] == ["kitchen.py:season"]
+    written = effects._files["kitchen.py"]
+    assert written == KITCHEN.replace("return pot\n", "return pot + 1\n", 1)
 
 
 # ── the next edit is for it ──────────────────────────────────────────
