@@ -86,18 +86,9 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
     static prefill cached. Deterministic — zero inference; incomplete/non-eligible
     cycles still pay nothing.
 
-    Shared with code_core's quality_gate (which holds no mission object): the
-    objective falls back to the mission_objective flow input, and a mode input
-    of "checkpoint" suppresses the probe (behavioral rungs are completion-mode).
-    Publishes task_spec so a mission-less caller's probe_generate prompt can
-    render the objective.
+    Context: mission, validation_results.
     """
-    mission = (
-        step_input.context.get("mission") if step_input.declares("mission") else None
-    )
-    obj = str(getattr(mission, "objective", "") or "") if mission else ""
-    if not obj and step_input.takes("mission_objective"):
-        obj = str(step_input.inputs.get("mission_objective") or "")
+    obj = step_input.context["mission"].objective
     is_solver = bool(_SOLVER_FN_RE.search(obj) and _EXAMPLE_RE.search(obj))
 
     results = step_input.context.get("validation_results") or []
@@ -105,10 +96,7 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
         r.get("passed") for r in results if r.get("required", True)
     )
 
-    checkpoint = (
-        step_input.takes("mode") and step_input.inputs.get("mode") == "checkpoint"
-    )
-    run_probe = is_solver and checks_passed and not checkpoint
+    run_probe = is_solver and checks_passed
     return StepOutput(
         result={"run_probe": run_probe, "is_solver_task": is_solver},
         observations=(
@@ -116,11 +104,9 @@ async def action_detect_solver_task(step_input: StepInput) -> StepOutput:
             if run_probe
             else (
                 f"asym-probe skipped (solver={is_solver}, "
-                f"checks_passed={checks_passed}, checkpoint={checkpoint})"
+                f"checks_passed={checks_passed})"
             )
         ),
-        # An ops task renders its own from the mission.
-        context_updates={"task_spec": obj} if step_input.publishes("task_spec") else {},
     )
 
 

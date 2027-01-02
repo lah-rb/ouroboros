@@ -1,12 +1,10 @@
-"""Ops → code_core ports: ledger, boot floor, asym-probe, stuck search, DoD.
+"""Ops → code_core ports: ledger, boot floor, stuck search, DoD.
 
-Pins the five incorporations from the ops flow set into code_core:
+Pins the incorporations from the ops flow set into code_core:
   C1 workspace_ledger — project_ops report path records durable provisions;
      the setup projection renders the "already done" block.
   C2 boot-liveness floor — an exit-0 startup that printed an error trace
      appends a REQUIRED fail and skips the UX session.
-  C3 asym-probe in quality_gate — solver-shaped objectives with passing
-     checks get a property test; checkpoint mode suppresses it.
   C4 per-goal acceptance checks — derived once grounded per goal,
      tighten-only, deterministic veto on the evaluator's goal_met, never
      vacuous.
@@ -171,7 +169,7 @@ async def test_boot_liveness_clean_and_empty_are_safe():
     assert empty.result["boot_clean"] is True
 
 
-def test_quality_gate_wiring_boot_and_probe():
+def test_quality_gate_wiring_boot():
     steps = _compiled()["quality_gate"]["steps"]
     # startup success → boot floor → UX; dirty boot → summarize.
     startup = {
@@ -185,51 +183,52 @@ def test_quality_gate_wiring_boot_and_probe():
     }
     assert bl["result.boot_clean == true"] == "plan_ux_charter"
     assert bl["true"] == "summarize"
-    # profile oracle → asym-probe gate → dep coverage.
-    assert steps["profile_oracle"]["resolver"]["rules"][0]["transition"] == "probe_gate"
-    pg = {
-        r["condition"]: r["transition"]
-        for r in steps["probe_gate"]["resolver"]["rules"]
+    assert steps["profile_oracle"]["resolver"]["rules"] == [
+        {"condition": "true", "transition": "gather_dep_info"}
+    ]
+
+
+# ── The property probe: of a task, not of the gate ────────────────────
+
+
+def test_the_gate_has_no_property_probe():
+    """Ported from ops_task, it asked for a check that passed, and the gate has none
+    (operator, 2027-01-01: "probably just a bad port")."""
+    of_the_probe = {"detect_solver_task", "run_property_probe"}
+    used = {
+        flow: {s["action"] for s in body["steps"].values()} & of_the_probe
+        for flow, body in _compiled().items()
+        if "steps" in body
     }
-    assert pg["result.run_probe == true"] == "probe_generate"
-    assert pg["true"] == "gather_dep_info"
-    assert steps["probe_run"]["resolver"]["rules"][0]["transition"] == "gather_dep_info"
-
-
-# ── C3: asym-probe gate for mission-less callers ──────────────────────
+    assert {flow for flow, found in used.items() if found} == {"ops_task"}
+    assert used["ops_task"] == of_the_probe
 
 
 @pytest.mark.asyncio
-async def test_detect_solver_falls_back_to_input_objective():
-    si = StepInput(
-        context={"validation_results": [{"passed": True, "required": True}]},
-        inputs={
-            "mission_objective": "Implement the function transform(grid) — examples: input [[1]] -> output [[1]]",
-            "mode": "completion",
-        },
-        params={},
-        meta=FlowMeta(flow_name="quality_gate", step_id="probe_gate"),
-        effects=MockEffects(),
+@pytest.mark.parametrize(
+    "objective, passed, fires",
+    [
+        ("Implement the function turn(row): examples: [1, 2] -> [2, 1]", True, True),
+        ("Implement the function turn(row): examples: [1, 2] -> [2, 1]", False, False),
+        ("Install the thermometer's driver.", True, False),
+    ],
+)
+async def test_a_task_told_by_examples_is_probed_once_its_checks_pass(
+    objective, passed, fires
+):
+    mission = MissionState(
+        objective=objective, config=MissionConfig(working_directory="/w")
     )
-    out = await action_detect_solver_task(si)
-    assert out.result["run_probe"] is True
-    assert "transform(grid)" in out.context_updates["task_spec"]
-
-
-@pytest.mark.asyncio
-async def test_detect_solver_suppressed_in_checkpoint_mode():
-    si = StepInput(
-        context={"validation_results": [{"passed": True, "required": True}]},
-        inputs={
-            "mission_objective": "Implement the function transform(grid) — examples: input [[1]] -> output [[1]]",
-            "mode": "checkpoint",
-        },
-        params={},
-        meta=FlowMeta(flow_name="quality_gate", step_id="probe_gate"),
-        effects=MockEffects(),
+    row = {"passed": passed, "required": True}
+    out = await action_detect_solver_task(
+        StepInput(
+            context={"mission": mission, "validation_results": [row]},
+            params={},
+            meta=FlowMeta(flow_name="ops_task", step_id="probe_gate"),
+            effects=MockEffects(),
+        )
     )
-    out = await action_detect_solver_task(si)
-    assert out.result["run_probe"] is False
+    assert out.result["run_probe"] is fires
 
 
 # ── C4: per-goal acceptance checks ────────────────────────────────────

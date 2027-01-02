@@ -130,72 +130,11 @@ quality_gate: #FlowDefinition & {
 			}
 			resolver: {
 				type: "rule"
-				rules: [{condition: "true", transition: "probe_gate"}]
+				rules: [{condition: "true", transition: "gather_dep_info"}]
 			}
 			may_publish: {
 				validation_results: "the task has no such check, or the check could not run"
 			}
-		}
-
-		// ── Tiered asym-probe (ops port — property-based differential test) ──
-		// Only rule-inference objectives (implement a callable pinned by worked
-		// examples that may under-determine the rule) with ALL deterministic
-		// checks passing reach the probe; everything else — including
-		// checkpoint mode (the action gates on the mode input) — skips at zero
-		// inference cost. A property violation appends a REQUIRED fail, so the
-		// summarize/evaluate pass fails the gate with the counterexample as
-		// evidence and the fix loop gets it as a finding.
-		probe_gate: #StepDefinition & {
-			action:      "detect_solver_task"
-			description: "Gate the asym-probe to function+examples objectives (completion mode)"
-			context: {
-				required: ["validation_results"]
-			}
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.run_probe == true", transition: "probe_generate"},
-					{condition: "true", transition: "gather_dep_info"},
-				]
-			}
-			publishes: ["task_spec"]
-		}
-
-		probe_generate: #StepDefinition & {
-			action:      "inference"
-			description: "Generate a property-based differential test for the candidate"
-			context: required: ["task_spec"]
-			prompt_template: {
-				template: "ops/generate_property_test"
-				output: "parsed"
-				context_keys: ["task_spec"]
-				input_keys: []
-			}
-			config: temperature: "t*0.2"
-			// assessment/planning steps run deliberate (head-swap; session-path)
-			config: effort:      75
-			resolver: {
-				type: "rule"
-				rules: [
-					{condition: "result.tokens_generated > 0", transition: "probe_run"},
-					{condition: "true", transition: "gather_dep_info"},
-				]
-			}
-			publishes: ["inference_response"]
-		}
-
-		probe_run: #StepDefinition & {
-			action:      "run_property_probe"
-			description: "Run the property test; append PASS/FAIL as a required check"
-			context: {
-				required: ["inference_response", "validation_results"]
-			}
-			params: working_directory: {$ref: "input.working_directory"}
-			resolver: {
-				type: "rule"
-				rules: [{condition: "true", transition: "gather_dep_info"}]
-			}
-			publishes: ["validation_results"]
 		}
 
 		// ── Phase 1b: Dependency coverage check ─────────────────────

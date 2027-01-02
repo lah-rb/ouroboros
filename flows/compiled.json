@@ -20123,7 +20123,7 @@
           "rules": [
             {
               "condition": "true",
-              "transition": "probe_gate"
+              "transition": "gather_dep_info"
             }
           ]
         },
@@ -20131,111 +20131,6 @@
         "may_publish": {
           "validation_results": "the task has no such check, or the check could not run"
         },
-        "terminal": false
-      },
-      "probe_gate": {
-        "action": "detect_solver_task",
-        "description": "Gate the asym-probe to function+examples objectives (completion mode)",
-        "context": {
-          "required": [
-            "validation_results"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "mission": {
-          "reads": [
-            "objective"
-          ],
-          "writes": {}
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.run_probe == true",
-              "transition": "probe_generate"
-            },
-            {
-              "condition": "true",
-              "transition": "gather_dep_info"
-            }
-          ]
-        },
-        "publishes": [
-          "task_spec"
-        ],
-        "terminal": false
-      },
-      "probe_generate": {
-        "action": "inference",
-        "description": "Generate a property-based differential test for the candidate",
-        "context": {
-          "required": [
-            "task_spec"
-          ],
-          "optional": []
-        },
-        "params": {},
-        "prompt_template": {
-          "template": "ops/generate_property_test",
-          "context_keys": [
-            "task_spec"
-          ],
-          "input_keys": [],
-          "output": "parsed"
-        },
-        "config": {
-          "temperature": "t*0.2",
-          "effort": 75
-        },
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "result.tokens_generated > 0",
-              "transition": "probe_run"
-            },
-            {
-              "condition": "true",
-              "transition": "gather_dep_info"
-            }
-          ]
-        },
-        "publishes": [
-          "inference_response"
-        ],
-        "terminal": false
-      },
-      "probe_run": {
-        "action": "run_property_probe",
-        "description": "Run the property test; append PASS/FAIL as a required check",
-        "context": {
-          "required": [
-            "inference_response",
-            "validation_results"
-          ],
-          "optional": []
-        },
-        "params": {
-          "working_directory": {
-            "$ref": "input.working_directory"
-          }
-        },
-        "config": {},
-        "resolver": {
-          "type": "rule",
-          "rules": [
-            {
-              "condition": "true",
-              "transition": "gather_dep_info"
-            }
-          ]
-        },
-        "publishes": [
-          "validation_results"
-        ],
         "terminal": false
       },
       "gather_dep_info": {
