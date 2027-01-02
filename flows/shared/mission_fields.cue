@@ -500,7 +500,6 @@ mission_fields: {
 }
 
 mission_corrections: #Corrections & {
-	derive_project_goals: not_read: "architecture.*":        "one log line prints the whole design; nothing is done with it"
 	format_architecture_summary: not_read: "architecture.*": "the last line prints a source that is neither a dict nor a design"
 	format_mission_meta: not_read: {
 		"*":        "it prints one field, the one its step names"

@@ -332,7 +332,7 @@ design_and_plan: #FlowDefinition & {
 					{condition: "true", transition: "derive_goals"},
 				]
 			}
-			publishes: ["mission", "architecture"]
+			publishes: ["mission"]
 		}
 
 		parse_architecture_reconcile: #StepDefinition & {
@@ -351,7 +351,7 @@ design_and_plan: #FlowDefinition & {
 					{condition: "true", transition: "derive_goals"},
 				]
 			}
-			publishes: ["mission", "architecture"]
+			publishes: ["mission"]
 		}
 
 		// ── Phase 3c: design_gate — adversarial coherence critique ──────
@@ -471,10 +471,7 @@ design_and_plan: #FlowDefinition & {
 		derive_goals: #StepDefinition & {
 			action:      "derive_project_goals"
 			description: "Derive structural and functional goals from architecture and objective"
-			context: {
-				required: ["mission"]
-				optional: ["architecture"]
-			}
+			context: required: ["mission"]
 			on_failed: {
 				to:      "book_failed_plan"
 				because: "the plan has no functional goals and is not saved: the controller plans again, from the design there is"

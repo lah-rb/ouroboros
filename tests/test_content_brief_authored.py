@@ -106,7 +106,7 @@ def test_the_directive_of_a_data_file_is_the_one_goal_derivation_wrote():
     asyncio.run(
         action_derive_project_goals(
             StepInput(
-                context={"mission": mission, "architecture": mission.architecture},
+                context={"mission": mission},
                 params={},
                 effects=fx,
                 meta=FlowMeta(flow_name=routes.FLOW, step_id="derive_goals"),

@@ -106,3 +106,16 @@ def test_only_failures_in_a_row_count(flows, mission):
 
     mission.goals = []
     assert _run(flows, effects, mission) == (3, "blocked")
+
+
+def test_a_plan_made_from_the_design_there_is_has_its_files(flows, mission):
+    """The design came to the goals only from the step that had just parsed it, so a
+    second round planned the functional goals alone: no file was ever to be built, and
+    nothing was to start."""
+    effects = _Planner(mission, *[""] * 3, GOALS)
+    assert _run(flows, effects, mission)[0] == 2
+    planned = {
+        f for g in mission.goals if g.type == "structural" for f in g.associated_files
+    }
+    assert planned == {*mission.architecture.canonical_files(), "plots.json"}
+    assert "Program starts cleanly" in " ".join(g.description for g in mission.goals)

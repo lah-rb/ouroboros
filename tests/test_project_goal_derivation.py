@@ -100,7 +100,7 @@ def _mission(
 
 def _si(mission: MissionState, effects) -> StepInput:
     return StepInput(
-        context={"mission": mission, "architecture": mission.architecture},
+        context={"mission": mission},
         params={},
         effects=effects,
         meta=FlowMeta(flow_name="design_and_plan", step_id="derive_goals"),

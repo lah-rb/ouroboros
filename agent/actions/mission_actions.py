@@ -724,12 +724,7 @@ async def action_parse_and_store_architecture(step_input: StepInput) -> StepOutp
         observations=f"Architecture stored: {len(modules)} modules, "
         f"scheme={arch.import_scheme}, "
         f"order={', '.join(arch.creation_order)}",
-        context_updates={
-            "mission": mission,
-            # design_and_plan critiques the design as parsed; ingest reads it
-            # off the mission.
-            **({"architecture": arch} if step_input.publishes("architecture") else {}),
-        },
+        context_updates={"mission": mission},
     )
 
 
@@ -1315,66 +1310,29 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
       Pass 1 (deterministic): structural goals from architecture modules
       Pass 2 (inference): functional goals from objective + architecture
 
-    Stores goals on MissionState and links tasks to parent goals.
+    Stores goals on MissionState and links tasks to parent goals. The design is the
+    mission's own: a round that plans again has made none.
 
     Context required: mission
-    Context optional: architecture
     Publishes: mission
     """
     effects = step_input.effects
     mission = step_input.context.get("mission")
-    architecture = step_input.context.get("architecture")
-    logger.info(
-        "derive_goals: architecture type=%s, value=%s",
-        type(architecture).__name__,
-        repr(architecture)[:200] if architecture else "None",
-    )
-
     if not effects or not mission:
         return StepOutput.failed(
             "contract", "No effects or mission state", result={"goals_derived": False}
         )
-
-    # Import persistence model
-
-    # Access mission as dict or object
-    # `_arch_src` is bound in BOTH branches so the transient filter below has
-    # one name to read — the object branch calls it `architecture`, the dict
-    # branch `arch`, and only the latter was ever in scope after the if/elif.
-    if hasattr(mission, "objective"):
-        objective = mission.objective
-        _arch_src = architecture
-        modules = (
-            architecture.modules
-            if architecture and hasattr(architecture, "modules")
-            else []
-        )
-        data_shapes = (
-            architecture.data_shapes
-            if architecture and hasattr(architecture, "data_shapes")
-            else []
-        )
-    elif isinstance(mission, dict):
-        objective = mission.get("objective", "")
-        arch = mission.get("architecture") or architecture or {}
-        _arch_src = arch
-        if isinstance(arch, dict):
-            modules = arch.get("modules", [])
-            data_shapes = arch.get("data_shapes", [])
-        else:
-            modules = getattr(arch, "modules", [])
-            data_shapes = getattr(arch, "data_shapes", [])
-    else:
-        return StepOutput.failed(
-            "contract", "Cannot read mission state", result={"goals_derived": False}
-        )
+    objective = mission.objective
+    architecture = mission.architecture
+    modules = architecture.modules if architecture else []
+    data_shapes = architecture.data_shapes if architecture else []
 
     # Runtime state is never a structural goal. Filtered HERE, at the source,
     # rather than only in _get_sweep_files: goals are built straight off
     # `modules`/`data_shapes`, so filtering the sweep alone would still create
     # a goal to author the save file — and the serial create path would still
     # fulfil it. Operator ruling 2026-08-06.
-    _transient = transient_exact_names(_arch_src)
+    _transient = transient_exact_names(architecture)
     if _transient:
 
         def _keep(entry: Any) -> bool:
@@ -1671,15 +1629,7 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     # The interact flow routes this to run_commands (not run_session) —
     # which needs the self-terminating smoke command, not the interactive
     # launch (effective_smoke_command falls back for pre-split missions).
-    run_command = ""
-    if architecture and hasattr(architecture, "effective_smoke_command"):
-        run_command = architecture.effective_smoke_command or ""
-    elif isinstance(architecture, dict):
-        run_command = (
-            architecture.get("smoke_command") or architecture.get("run_command") or ""
-        )
-
-    if run_command:
+    if architecture and architecture.effective_smoke_command:
         # No pass description: the goal is judged with no model in the loop
         # (interact's deterministic path: the smoke command's exit code and
         # an error scan of its output), and the headline already states that
@@ -1696,13 +1646,9 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         goals.insert(structural_count, startup_goal)
 
     # ── Persist goals on mission state ──
-    if hasattr(mission, "goals"):
-        mission.goals = goals
-        mission.plans_without_goals = 0
-        await effects.save_mission(mission)
-    elif isinstance(mission, dict):
-        mission["goals"] = [g.model_dump() for g in goals]
-        await effects.save_mission(mission)
+    mission.goals = goals
+    mission.plans_without_goals = 0
+    await effects.save_mission(mission)
 
     return StepOutput(
         result={

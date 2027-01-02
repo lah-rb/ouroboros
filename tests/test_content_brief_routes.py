@@ -88,7 +88,7 @@ def test_the_extracted_brief_prompt_is_the_one_goal_derivation_sent():
     asyncio.run(
         action_derive_project_goals(
             StepInput(
-                context={"mission": mission, "architecture": arch},
+                context={"mission": mission},
                 params={},
                 effects=fx,
                 meta=FlowMeta(flow_name=routes.FLOW, step_id="derive_goals"),

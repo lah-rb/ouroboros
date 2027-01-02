@@ -6820,11 +6820,6 @@
     }
   },
   "mission_corrections": {
-    "derive_project_goals": {
-      "not_read": {
-        "architecture.*": "one log line prints the whole design; nothing is done with it"
-      }
-    },
     "format_architecture_summary": {
       "not_read": {
         "architecture.*": "the last line prints a source that is neither a dict nor a design"
@@ -9659,8 +9654,7 @@
           "because": "the goals are derived from the design the mission has, if any"
         },
         "publishes": [
-          "mission",
-          "architecture"
+          "mission"
         ],
         "terminal": false
       },
@@ -9707,8 +9701,7 @@
           "because": "the goals are derived from the design the mission has"
         },
         "publishes": [
-          "mission",
-          "architecture"
+          "mission"
         ],
         "terminal": false
       },
@@ -9947,9 +9940,7 @@
           "required": [
             "mission"
           ],
-          "optional": [
-            "architecture"
-          ]
+          "optional": []
         },
         "params": {},
         "mission": {

@@ -66,7 +66,7 @@ def _derive(mission: MissionState, effects) -> None:
     asyncio.run(
         action_derive_project_goals(
             StepInput(
-                context={"mission": mission, "architecture": mission.architecture},
+                context={"mission": mission},
                 params={},
                 effects=effects,
                 meta=FlowMeta(flow_name="design_and_plan", step_id="derive_goals"),
