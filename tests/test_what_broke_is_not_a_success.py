@@ -405,10 +405,15 @@ def test_a_plan_without_functional_goals_is_asked_for_again(bad):
     assert "`due` lists the dry plots" in [g.description for g in mission.goals]
 
 
-def test_a_plan_that_never_gets_them_goes_back_with_nothing_saved():
+def test_a_plan_that_never_gets_them_goes_back_with_its_count_alone():
     """It saved what it had with the startup goal and went on as planned. Ending
-    at `failed` would end the run: the controller plans again, from the design."""
+    at `failed` would end the run: the controller plans again, from the design
+    (test_planning_is_bounded.py)."""
     result, mission, effects = _planned("", "", "", _GOALS)
-    assert result.steps_executed == ["derive_goals"] * 3 + ["return_failed"]
+    assert result.steps_executed == [
+        *["derive_goals"] * 3,
+        "book_failed_plan",
+        "return_failed",
+    ]
     assert result.status == "failed" and result.tail_call["flow"] == "mission_control"
-    assert mission.goals == [] and not effects.calls_to("save_mission")
+    assert mission.goals == [] and mission.plans_without_goals == 1

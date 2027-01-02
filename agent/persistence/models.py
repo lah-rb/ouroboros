@@ -1684,6 +1684,9 @@ class MissionState(BaseModel):
     # The structural sweep's one-shot batches have been sent.
     structural_batch_sent: bool = False
     content_batch_sent: bool = False
+    # Planning rounds in a row that gave no functional goals: at PLANNING_ROUNDS
+    # (mission_actions.action_book_failed_plan) the mission parks.
+    plans_without_goals: int = 0
     # Seam-gate dispatches per file (_SEAM_GATE_MAX_ATTEMPTS bounds them).
     seam_gate_tries: dict[str, int] = Field(default_factory=dict)
     # How often the quality gate's probes refuted a claim, by the finding's

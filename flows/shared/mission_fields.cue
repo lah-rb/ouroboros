@@ -101,6 +101,7 @@ mission_triggers: {
 		by: ["pipeline_actions.action_reconcile_acceptance", "contention_actions._retire_checks"]
 	}
 	archive: {what: "records are moved to their files", by: ["archive.archive_mission_overflow"]}
+	planned: {what: "the mission got its functional goals", by: ["mission_actions.action_derive_project_goals"]}
 	design_pass: {what: "the planner has read it", by: ["mission_actions.action_derive_directive_goals"]}
 }
 
@@ -487,6 +488,7 @@ mission_fields: {
 	"cycles_consumed": {ruling: "count", why: "the loop's own; no step writes it", by: ["loop._book_cycles", "loop.run_agent"], cleared_by: []}
 	"reopen_count": {ruling: "count", why: "how often the mission was reopened by hand", by: ["ouroboros.cmd_mission_reopen"], cleared_by: []}
 	"polish_entries": {ruling: "count", why: "consumer rounds spent", cleared_by: []}
+	"plans_without_goals": {ruling: "count", why: "planning rounds in a row that gave no functional goals; at the limit the mission parks", cleared_by: ["planned"]}
 	"seam_gate_tries": {
 		ruling: "count"
 		why:    "for each file, the dispatches the seam gate sent for it; a fault that comes back later starts with fewer"

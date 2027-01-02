@@ -1698,6 +1698,7 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
     # ── Persist goals on mission state ──
     if hasattr(mission, "goals"):
         mission.goals = goals
+        mission.plans_without_goals = 0
         await effects.save_mission(mission)
     elif isinstance(mission, dict):
         mission["goals"] = [g.model_dump() for g in goals]
@@ -1713,6 +1714,36 @@ async def action_derive_project_goals(step_input: StepInput) -> StepOutput:
         context_updates={
             "mission": mission,
         },
+    )
+
+
+async def action_book_failed_plan(step_input: StepInput) -> StepOutput:
+    """Count a planning round that gave no functional goals, and nothing else of it:
+    the controller plans again from the design there is.
+
+    At PLANNING_ROUNDS in a row the mission parks with the cause. A resumed mission
+    plans once more before it parks again, as it does for a file (_bounded_creation).
+
+    Context: mission, failure (of derive_goals).
+    Result: spent.
+    Publishes: mission; gate_failure_reason when spent.
+    """
+    mission = step_input.context["mission"]
+    cause = step_input.context["failure"].message
+    mission.plans_without_goals += 1
+    await step_input.effects.save_mission(mission)
+    rounds = mission.plans_without_goals
+    if rounds < PLANNING_ROUNDS:
+        return StepOutput(
+            result={"spent": False},
+            observations=f"Planning round {rounds} gave no functional goals: {cause}",
+            context_updates={"mission": mission},
+        )
+    reason = f"no plan in {rounds} planning rounds in a row: {cause}"
+    return StepOutput(
+        result={"spent": True},
+        observations=reason,
+        context_updates={"mission": mission, "gate_failure_reason": reason},
     )
 
 
@@ -5641,6 +5672,10 @@ _QUALITY_ROUND_EDITS = 3
 # sweep goes on to the other missing files and comes back to it ONCE
 # (_bounded_creation). The one place this number lives.
 CREATION_ROUNDS = 3
+
+# How many planning rounds in a row may give no functional goals before the
+# mission parks (action_book_failed_plan).
+PLANNING_ROUNDS = 3
 
 
 def _fileops_dispatch_from_quality_diagnosis(

@@ -214,6 +214,7 @@ _ACTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "ground_design_gate_verdict",
             "persist_transient_files",
             "derive_project_goals",
+            "book_failed_plan",
             "derive_directive_goals",
             "check_pipeline_phase",
             "structural_sweep_next",

@@ -188,6 +188,12 @@ mission_units: {
 			"notes": ["append"]
 		}
 	}
+	book_failed_plan: {
+		reads: ["plans_without_goals"]
+		writes: {
+			"plans_without_goals": ["raise"]
+		}
+	}
 	book_survey_results: {
 		reads: [
 			"goals[].failed_attempts[].*",
@@ -339,6 +345,7 @@ mission_units: {
 		writes: {
 			"architecture.data_shapes[].content_brief": ["set"]
 			"goals": ["replace"]
+			"plans_without_goals": ["clear"]
 		}
 	}
 	derive_research_goals: {

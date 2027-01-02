@@ -33,6 +33,7 @@ design_and_plan: #FlowDefinition & {
 	context_tier: "mission_objective"
 	ends: {
 		success: {}
+		blocked: {}
 		failed: {}
 	}
 
@@ -475,8 +476,9 @@ design_and_plan: #FlowDefinition & {
 				optional: ["architecture"]
 			}
 			on_failed: {
-				to:      "return_failed"
-				because: "the plan has no functional goals and nothing is saved: the controller plans again, from the design there is"
+				to:      "book_failed_plan"
+				because: "the plan has no functional goals and is not saved: the controller plans again, from the design there is"
+				cause:   "failure"
 			}
 			resolver: {
 				type: "rule"
@@ -489,7 +491,26 @@ design_and_plan: #FlowDefinition & {
 			publishes: ["mission"]
 		}
 
+		book_failed_plan: #StepDefinition & {
+			action:      "book_failed_plan"
+			description: "Count the planning round that gave no functional goals"
+			context: required: ["mission", "failure"]
+			resolver: {
+				type: "rule"
+				rules: [
+					{condition: "result.spent == true", transition: "planning_blocked"},
+					{condition: "true", transition: "return_failed"},
+				]
+			}
+			publishes: ["mission"]
+			may_publish: {
+				gate_failure_reason: "the controller plans again"
+			}
+		}
+
 		// ── Terminal paths ──────────────────────────────────────────
+
+		planning_blocked: #StepDefinition & _templates.gate_blocked & {params: gate: "planning"}
 
 		complete: #StepDefinition & {
 			action:      "noop"

@@ -2897,6 +2897,16 @@
         ]
       }
     },
+    "book_failed_plan": {
+      "reads": [
+        "plans_without_goals"
+      ],
+      "writes": {
+        "plans_without_goals": [
+          "raise"
+        ]
+      }
+    },
     "book_survey_results": {
       "reads": [
         "goals[].failed_attempts[].*",
@@ -3138,6 +3148,9 @@
         ],
         "goals": [
           "replace"
+        ],
+        "plans_without_goals": [
+          "clear"
         ]
       }
     },
@@ -6251,6 +6264,12 @@
         "archive.archive_mission_overflow"
       ]
     },
+    "planned": {
+      "what": "the mission got its functional goals",
+      "by": [
+        "mission_actions.action_derive_project_goals"
+      ]
+    },
     "design_pass": {
       "what": "the planner has read it",
       "by": [
@@ -6836,6 +6855,13 @@
       "ruling": "count",
       "why": "consumer rounds spent",
       "cleared_by": []
+    },
+    "plans_without_goals": {
+      "ruling": "count",
+      "why": "planning rounds in a row that gave no functional goals; at the limit the mission parks",
+      "cleared_by": [
+        "planned"
+      ]
     },
     "seam_gate_tries": {
       "ruling": "count",
@@ -9174,6 +9200,9 @@
       "success": {
         "returns": []
       },
+      "blocked": {
+        "returns": []
+      },
       "failed": {
         "returns": []
       }
@@ -10014,6 +10043,9 @@
             ],
             "goals": [
               "replace"
+            ],
+            "plans_without_goals": [
+              "clear"
             ]
           }
         },
@@ -10032,13 +10064,91 @@
           ]
         },
         "on_failed": {
-          "to": "return_failed",
-          "because": "the plan has no functional goals and nothing is saved: the controller plans again, from the design there is"
+          "to": "book_failed_plan",
+          "because": "the plan has no functional goals and is not saved: the controller plans again, from the design there is",
+          "cause": "failure"
         },
         "publishes": [
           "mission"
         ],
         "terminal": false
+      },
+      "book_failed_plan": {
+        "action": "book_failed_plan",
+        "description": "Count the planning round that gave no functional goals",
+        "context": {
+          "required": [
+            "mission",
+            "failure"
+          ],
+          "optional": []
+        },
+        "params": {},
+        "mission": {
+          "reads": [
+            "plans_without_goals"
+          ],
+          "writes": {
+            "plans_without_goals": [
+              "raise"
+            ]
+          }
+        },
+        "config": {},
+        "resolver": {
+          "type": "rule",
+          "rules": [
+            {
+              "condition": "result.spent == true",
+              "transition": "planning_blocked"
+            },
+            {
+              "condition": "true",
+              "transition": "return_failed"
+            }
+          ]
+        },
+        "publishes": [
+          "mission"
+        ],
+        "may_publish": {
+          "gate_failure_reason": "the controller plans again"
+        },
+        "terminal": false
+      },
+      "planning_blocked": {
+        "action": "park_on_gate_fault",
+        "description": "The gate gave no verdict a sweep can work on: park the mission with its cause",
+        "context": {
+          "required": [
+            "mission",
+            "gate_failure_reason"
+          ],
+          "optional": []
+        },
+        "params": {
+          "gate": "planning"
+        },
+        "mission": {
+          "reads": [
+            "notes"
+          ],
+          "writes": {
+            "notes": [
+              "append",
+              "replace"
+            ],
+            "status": [
+              "set"
+            ]
+          }
+        },
+        "config": {},
+        "publishes": [
+          "mission"
+        ],
+        "terminal": true,
+        "status": "blocked"
       },
       "complete": {
         "action": "noop",
